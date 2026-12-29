@@ -1,0 +1,596 @@
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import App from '../App';
+import type { AgentSseEvent, HealthInfo } from '../types/search';
+
+const READY_HEALTH: HealthInfo = {
+  status: 'ok',
+  ready: true,
+  city: '北京',
+  snapshot: '2026-09-03',
+  provider: 'offline',
+  model: 'local-rules-v1',
+  mode: 'dual',
+  counts: { community: 31, curated: 6 },
+  message: '',
+};
+
+function makeSseResponse(events: AgentSseEvent[]): Response {
+  const encoder = new TextEncoder();
+  const payload = events
+    .map((ev) => `event: ${ev.event}\ndata: ${JSON.stringify(ev)}\n\n`)
+    .join('');
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(encoder.encode(payload));
+      controller.close();
+    },
+  });
+  return new Response(stream, {
+    status: 200,
+    headers: { 'Content-Type': 'text/event-stream; charset=utf-8' },
+  });
+}
+
+function makeControlledSseResponse() {
+  const encoder = new TextEncoder();
+  let streamCtrl!: ReadableStreamDefaultController<Uint8Array>;
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      streamCtrl = controller;
+    },
+  });
+  return {
+    response: new Response(stream, {
+      status: 200,
+      headers: { 'Content-Type': 'text/event-stream; charset=utf-8' },
+    }),
+    push(ev: AgentSseEvent) {
+      streamCtrl.enqueue(encoder.encode(`event: ${ev.event}\ndata: ${JSON.stringify(ev)}\n\n`));
+    },
+    close() {
+      streamCtrl.close();
+    },
+  };
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe('Beijing Roam Desktop UI', () => {
+  it('keeps the initial page neutral, then uses V2 before and after the first SSE event', async () => {
+    const ctrl = makeControlledSseResponse();
+    let resolveHealth!: (response: Response) => void;
+    const pending = new Promise<Response>(resolve => { resolveHealth = resolve; });
+    vi.stubGlobal('fetch', vi.fn((url: string) => url.startsWith('/api/health') ? pending : ctrl.response));
+    render(<App />);
+    expect(document.title).not.toContain('北京');
+    expect(document.body).not.toHaveTextContent(/北京漫游|想在北京|八达岭直通车|离线本地模式/);
+    expect(screen.getByRole('textbox')).not.toHaveAttribute('aria-label', '输入北京出行问题');
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: '夜奶' } });
+    await act(async () => resolveHealth(Response.json({
+      ...READY_HEALTH, profile: 'v2', city: '多垂类', provider: 'live',
+    })));
+    expect(await screen.findByText('在线模型模式')).toBeVisible();
+    expect(screen.getByRole('textbox')).toHaveValue('夜奶');
+    fireEvent.click(screen.getByRole('button', { name: '发送问题' }));
+    expect(screen.getByText('并行查找精选库与社区库中的生活攻略…')).toBeVisible();
+    await act(async () => ctrl.push({
+      event: 'start', request_id: 'init', city: '多垂类', query: '夜奶',
+      provider: 'live', mode: 'dual', model: 'test', snapshot: '2026-09-03',
+    }));
+    expect(screen.getByText('并行查找精选库与社区库中的生活攻略…')).toBeVisible();
+    expect(document.body).not.toHaveTextContent('北京出行');
+    await act(async () => ctrl.close());
+  });
+
+  it('renders split bold markers as strong text with safe clickable citations', async () => {
+    const ctrl = makeControlledSseResponse();
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => url.startsWith('/api/health')
+      ? Response.json({ ...READY_HEALTH, profile: 'v2', city: '多垂类' }) : ctrl.response));
+    render(<App />);
+    await screen.findByText('生活漫游');
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: '发车点' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送问题' }));
+    const request_id = 'bold';
+    await act(async () => {
+      ctrl.push({ event: 'start', request_id, mode: 'dual', profile: 'v2', query: '发车点',
+        city: '多垂类', provider: 'live', model: 'test', snapshot: '2026-09-03' });
+      ctrl.push({ event: 'sources', request_id, items: [
+        { ref: 1, post_id: 'p1', title: '乘车帖', excerpt: '前门发车', published_at: null, via: [] },
+      ] });
+      ctrl.push({ event: 'answer_delta', request_id, text: '地点是*' });
+    });
+    const log = screen.getByRole('log');
+    expect(log).not.toHaveTextContent('*');
+    await act(async () => ctrl.push({ event: 'answer_delta', request_id, text: '*前门[1' }));
+    expect(within(log).getByText('前门').tagName).toBe('STRONG');
+    expect(log).not.toHaveTextContent('[1');
+    await act(async () => ctrl.push({ event: 'answer_delta', request_id, text: ']箭楼*' }));
+    expect(log).not.toHaveTextContent('*');
+    const answer = '地点是**前门[1]箭楼**，**<img src=x>**[99]';
+    await act(async () => {
+      ctrl.push({ event: 'answer_delta', request_id, text: '*，**<img src=x>**[99]' });
+      ctrl.push({ event: 'done', request_id, answer, kind: 'answer', rounds: 1, failed_calls: [],
+        conflict: false, usage: [], citations: { valid: [1], invalid: ['99'], missing: false, warning: true } });
+      ctrl.close();
+    });
+    expect(log).not.toHaveTextContent('*');
+    expect(log.querySelector('img')).toBeNull();
+    expect(within(log).getByText('<img src=x>').tagName).toBe('STRONG');
+    expect(within(log).getByText('无法核对')).toBeVisible();
+    const ref = within(log).getByRole('button', { name: '查看第 1 轮回答的第 1 条参考资料' });
+    fireEvent.click(ref);
+    expect(ref).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('shows the V2 corpus, recommendation and routing diagnostics on an empty search', async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const profile = 'v2' as const;
+      const verticals = ['美食', '旅游', '美妆', '育儿'];
+      if (String(input).startsWith('/api/health')) {
+        return Response.json({ ...READY_HEALTH, profile, verticals, city: '多垂类', counts: { community: 4251, curated: 1052 } });
+      }
+      const call = { request_id: 'v2', tool: 'tag_search', call_id: 'r1-1', round: 1 };
+      return makeSseResponse([
+        { event: 'start', request_id: 'v2', profile, verticals, mode: 'dual', city: '多垂类', snapshot: '2026-09-03', query: '测试', provider: 'offline', model: 'local-rules-v2' },
+        { event: 'tool_start', ...call, query: '测试', tag_ids: ['travel_test'], routing: { l1: ['旅游'], l3: ['景点'], confidence: 0.9 } },
+        { event: 'tool_end', ...call, status: 'empty', fallback: 'l2', retrieval_mode: 'hybrid', gated_entities: ['北京野生动物园'], hits: [] },
+        { event: 'sources', request_id: 'v2', items: [] },
+        { event: 'done', request_id: 'v2', answer: '无法确认', kind: 'empty', rounds: 1, failed_calls: [], conflict: false, usage: [], citations: null },
+      ]);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<App />);
+    expect(await screen.findByText(/4 垂类（美食·旅游·美妆·育儿）/)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: '黄皮选口红' }));
+    const box = screen.getByRole('textbox', { name: '输入生活攻略问题' });
+    expect(box).toHaveValue('黄皮怎么选粉色口红？');
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/api/search'))).toHaveLength(0);
+    fireEvent.change(box, { target: { value: '北京野生动物园门票怎么预约' } });
+    await user.click(screen.getByRole('button', { name: '发送问题' }));
+    await user.click(await screen.findByRole('button', { name: /未命中资料/ }));
+    for (const text of ['混合检索', 'L1 旅游 → L3 景点', '回退至 L2', '未匹配专名「北京野生动物园」', '本轮未找到相关资料']) {
+      expect(screen.getByText(text)).toBeVisible();
+    }
+  });
+
+  it('fills recommended question without fetching, protects existing draft, and sends edited text', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith('/api/health')) {
+        return new Response(JSON.stringify(READY_HEALTH), { status: 200 });
+      }
+      return makeSseResponse([
+        { event: 'start', request_id: 'r1', mode: 'dual', city: '北京', snapshot: '2026-09-03', query: 'edited', provider: 'offline', model: 'local-rules-v1' },
+        { event: 'sources', request_id: 'r1', items: [] },
+        { event: 'answer_delta', request_id: 'r1', text: '测试回复' },
+        { event: 'done', request_id: 'r1', answer: '测试回复', kind: 'answer', rounds: 1, failed_calls: [], conflict: false, usage: [], citations: null },
+      ]);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const user = userEvent.setup();
+    render(<App />);
+
+    await waitFor(() => expect(screen.getByText(/快照 2026-09-03/)).toBeInTheDocument());
+
+    await user.click(screen.getByRole('button', { name: '地坛到五道营怎么走？' }));
+    const textarea = screen.getByRole('textbox', { name: '输入北京出行问题' }) as HTMLTextAreaElement;
+    expect(textarea.value).toBe('地坛公园到五道营胡同怎么走？坐地铁在哪个出口下车？');
+    // Only /api/health was called — clicking recommendation must not call /api/search.
+    expect(fetchMock.mock.calls.filter((c) => String(c[0]).startsWith('/api/search'))).toHaveLength(0);
+
+    // Clicking another recommendation while draft is non-empty asks to replace or keep.
+    await user.click(screen.getByRole('button', { name: '八达岭直通车' }));
+    expect(screen.getByText(/输入框已有草稿/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '保留原文' }));
+    expect(textarea.value).toBe('地坛公园到五道营胡同怎么走？坐地铁在哪个出口下车？');
+
+    // Edit text and submit
+    await user.type(textarea, ' 下午去');
+    await user.click(screen.getByRole('button', { name: '发送问题' }));
+
+    await waitFor(() => {
+      const log = screen.getByRole('log', { name: '问答记录' });
+      expect(
+        within(log).getByText('地坛公园到五道营胡同怎么走？坐地铁在哪个出口下车？ 下午去'),
+      ).toBeInTheDocument();
+    });
+  });
+
+  it('guards empty input, over-1000-char input, IME composition Enter, and Shift+Enter newline', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).startsWith('/api/health')) {
+        return new Response(JSON.stringify(READY_HEALTH), { status: 200 });
+      }
+      throw new Error('Unexpected search call');
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<App />);
+    await waitFor(() => expect(screen.getByText(/快照 2026-09-03/)).toBeInTheDocument());
+    const textarea = screen.getByRole('textbox', { name: '输入北京出行问题' });
+
+    // Blank input pressing Enter does not send
+    fireEvent.change(textarea, { target: { value: '   ' } });
+    fireEvent.keyDown(textarea, { key: 'Enter' });
+    expect(screen.getByRole('alert')).toHaveTextContent('不能发送空白内容');
+
+    // Over 1000 chars blocked
+    fireEvent.change(textarea, { target: { value: '北'.repeat(1001) } });
+    fireEvent.keyDown(textarea, { key: 'Enter' });
+    expect(screen.getByRole('alert')).toHaveTextContent('超过 1000 字符上限');
+
+    // IME composition Enter does not send
+    fireEvent.change(textarea, { target: { value: '地坛公园' } });
+    fireEvent.compositionStart(textarea);
+    fireEvent.keyDown(textarea, { key: 'Enter' });
+    fireEvent.compositionEnd(textarea);
+
+    // Shift + Enter does not send
+    fireEvent.keyDown(textarea, { key: 'Enter', shiftKey: true });
+
+    expect(fetchMock.mock.calls.filter((c) => String(c[0]).startsWith('/api/search'))).toHaveLength(0);
+  });
+
+  it('supports cross-turn [1] inspection, zero-hit right panel persistence, return to latest, and XSS-safe rendering', async () => {
+    let callNum = 0;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).startsWith('/api/health')) {
+        return new Response(JSON.stringify(READY_HEALTH), { status: 200 });
+      }
+      callNum += 1;
+      if (callNum === 1) {
+        return makeSseResponse([
+          { event: 'start', request_id: 'req-1', mode: 'dual', city: '北京', snapshot: '2026-09-03', query: '地坛路线', provider: 'offline', model: 'local-rules-v1' },
+          { event: 'tool_start', request_id: 'req-1', round: 1, call_id: 'r1-1', tool: 'tag_search', query: '地坛', tag_ids: ['metro'] },
+          { event: 'tool_end', request_id: 'req-1', round: 1, call_id: 'r1-1', tool: 'tag_search', status: 'ok', hits: [{ post_id: 'xhs:1', title: '地坛路线原帖', published_at: '2026-05-30', rank: 1 }], elapsed_ms: 5 },
+          {
+            event: 'sources',
+            request_id: 'req-1',
+            items: [
+              {
+                ref: 1,
+                post_id: 'xhs:1',
+                title: '地坛路线原帖',
+                published_at: '2026-05-30',
+                excerpt: '和平里北街D口出 <script>window.__xss=1</script>',
+                via: [{ round: 1, call_id: 'r1-1', tool: 'tag_search', rank: 1 }],
+              },
+              {
+                ref: 2,
+                post_id: 'xhs:2',
+                title: '',
+                published_at: null,
+                excerpt: '其他候选资料内容',
+                via: [{ round: 1, call_id: 'r1-2', tool: 'community_search', rank: 1 }],
+              },
+            ],
+          },
+          { event: 'answer_delta', request_id: 'req-1', text: '走和平里北街D口 [1] <b>safe</b> [99]' },
+          {
+            event: 'done',
+            request_id: 'req-1',
+            answer: '走和平里北街D口 [1] <b>safe</b> [99]',
+            kind: 'answer',
+            rounds: 1,
+            ms: 42,
+            failed_calls: [],
+            conflict: false,
+            usage: [],
+            citations: { valid: [1], invalid: ['99'], missing: false, warning: true },
+          },
+        ]);
+      }
+      // Second turn: zero hits empty state
+      return makeSseResponse([
+        { event: 'start', request_id: 'req-2', mode: 'dual', city: '北京', snapshot: '2026-09-03', query: '轮椅租借点', provider: 'offline', model: 'local-rules-v1' },
+        { event: 'sources', request_id: 'req-2', items: [] },
+        { event: 'answer_delta', request_id: 'req-2', text: '本地资料未找到匹配证据。' },
+        {
+          event: 'done',
+          request_id: 'req-2',
+          answer: '本地资料未找到匹配证据。',
+          kind: 'empty',
+          rounds: 1,
+          failed_calls: [],
+          conflict: false,
+          usage: [],
+          citations: null,
+        },
+      ]);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const user = userEvent.setup();
+    const { container } = render(<App />);
+
+    const homeInput = await screen.findByRole('textbox', { name: '输入北京出行问题' });
+    await user.type(homeInput, '地坛路线');
+    await user.click(screen.getByRole('button', { name: '发送问题' }));
+
+    await waitFor(() => expect(screen.getByText('地坛路线原帖')).toBeInTheDocument());
+    // XSS check: raw HTML tags rendered as plain text, not executed DOM nodes.
+    expect(container.querySelector('script')).toBeNull();
+    expect(screen.getByText(/<b>safe<\/b>/)).toBeInTheDocument();
+    // Invalid citation [99] is marked non-clickable
+    expect(screen.getByText('无法核对')).toBeInTheDocument();
+    // Other sources collapsed by default
+    expect(screen.getByRole('button', { name: /其他检索资料（1 篇）/ })).toHaveAttribute('aria-expanded', 'false');
+    const trace = screen.getByRole('button', { name: '已检索 1 轮 · 2 篇资料' });
+    const elapsed = screen.getByText('总耗时 42 ms');
+    expect(elapsed).not.toBeVisible();
+    await user.click(trace);
+    expect(elapsed).toBeVisible();
+    await user.click(trace);
+
+    // Send second turn -> empty state in right panel
+    const followUpInput = screen.getByRole('textbox', { name: '输入追问内容' });
+    await user.type(followUpInput, '附近有轮椅租借点吗？');
+    await user.click(screen.getByRole('button', { name: '发送问题' }));
+
+    await waitFor(() => expect(screen.getByText('本轮未找到相关资料')).toBeInTheDocument());
+
+    // Click Turn 1's [1] -> right panel switches back to Turn 1's source and shows return banner
+    await user.click(screen.getByRole('button', { name: /查看第 1 轮回答的第 1 条参考资料/ }));
+    expect(screen.getByText('地坛路线原帖')).toBeInTheDocument();
+    expect(screen.getByText(/正在回看第 1 轮资料/)).toBeInTheDocument();
+
+    // Return to latest restores empty state
+    await user.click(screen.getByRole('button', { name: '回到最新回答' }));
+    expect(screen.getByText('本轮未找到相关资料')).toBeInTheDocument();
+  });
+
+  it('handles stop generation without losing draft, retry without overwriting new draft, and mid-stream disconnect', async () => {
+    const ctrl1 = makeControlledSseResponse();
+    let searchCount = 0;
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).startsWith('/api/health')) {
+        return new Response(JSON.stringify(READY_HEALTH), { status: 200 });
+      }
+      searchCount += 1;
+      if (searchCount === 1) {
+        return ctrl1.response;
+      }
+      // Second call (retry): simulate sudden stream close without done event
+      const ctrl2 = makeControlledSseResponse();
+      ctrl2.push({
+        event: 'start',
+        request_id: 'req-retry',
+        mode: 'dual',
+        city: '北京',
+        snapshot: '2026-09-03',
+        query: '八达岭直通车',
+        provider: 'offline',
+        model: 'local-rules-v1',
+      });
+      ctrl2.push({ event: 'answer_delta', request_id: 'req-retry', text: '重试已收到的部分内容' });
+      ctrl2.close();
+      return ctrl2.response;
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.type(await screen.findByRole('textbox', { name: '输入北京出行问题' }), '八达岭直通车');
+    await user.click(screen.getByRole('button', { name: '发送问题' }));
+
+    await act(async () => {
+      ctrl1.push({
+        event: 'start',
+        request_id: 'req-stop',
+        mode: 'dual',
+        city: '北京',
+        snapshot: '2026-09-03',
+        query: '八达岭直通车',
+        provider: 'offline',
+        model: 'local-rules-v1',
+      });
+      ctrl1.push({ event: 'answer_delta', request_id: 'req-stop', text: '半截回答内容' });
+    });
+
+    await waitFor(() => expect(screen.getByText('半截回答内容')).toBeInTheDocument());
+
+    // User edits next draft while generating
+    const resultInput = screen.getByRole('textbox', { name: '输入追问内容' }) as HTMLTextAreaElement;
+    await user.type(resultInput, '我的新草稿');
+
+    // Click Stop
+    await user.click(screen.getByRole('button', { name: '停止生成' }));
+    await waitFor(() => expect(screen.getByText('已停止 · 回答未完成')).toBeInTheDocument());
+
+    // Late chunk after stop must be ignored
+    await act(async () => {
+      try {
+        ctrl1.push({ event: 'answer_delta', request_id: 'req-stop', text: '绝不该出现的迟到内容' });
+      } catch {
+        // stream already cancelled
+      }
+    });
+    expect(screen.queryByText(/绝不该出现的迟到内容/)).not.toBeInTheDocument();
+
+    // Retry must NOT wipe the user's new draft
+    await user.click(screen.getByRole('button', { name: '重新生成' }));
+    await waitFor(() => expect(screen.getByText('重试已收到的部分内容')).toBeInTheDocument());
+    await waitFor(() => {
+      const log = screen.getByRole('log', { name: '问答记录' });
+      expect(within(log).getByText(/连接在完成前意外中断/)).toBeInTheDocument();
+    });
+    expect(within(screen.getByLabelText('参考资料栏')).getByText('中断前未返回资料')).toBeInTheDocument();
+    expect(resultInput.value).toBe('我的新草稿');
+
+    // Clicking 新对话 with non-empty draft asks for confirmation
+    await user.click(screen.getByRole('button', { name: '新对话' }));
+    expect(screen.getByRole('alertdialog', { name: '确认开始新对话' })).toBeInTheDocument();
+  });
+
+  it('distinguishes pre-send HTTP 503 failure from zero-hit empty state', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).startsWith('/api/health')) {
+        return new Response(JSON.stringify(READY_HEALTH), { status: 200 });
+      }
+      return new Response(JSON.stringify({ detail: '本地精选库未就绪，请检查索引。' }), {
+        status: 503,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.type(await screen.findByRole('textbox', { name: '输入北京出行问题' }), '地坛公园');
+    await user.click(screen.getByRole('button', { name: '发送问题' }));
+
+    await waitFor(() => expect(screen.getByText(/发送失败：本地精选库未就绪/)).toBeInTheDocument());
+    const panel = screen.getByLabelText('参考资料栏');
+    expect(within(panel).getByText('请求未能发出')).toBeInTheDocument();
+    expect(within(panel).queryByText('本轮未找到相关资料')).not.toBeInTheDocument();
+  });
+
+  it('renders composed paragraphs and bullet lists cleanly with clickable citations and XSS safety', async () => {
+    const answer = [
+      '黄皮选粉色口红建议优先带灰调或棕调，避开荧光感。',
+      '',
+      '- **橘朵 #P12**：灰调玫瑰豆沙粉，显白且遮盖力够。',
+      '- **美宝莲 #135**：带棕调复古粉，偏成熟。<img src=x>[1]',
+    ].join('\n');
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).startsWith('/api/health')) {
+        return Response.json({ ...READY_HEALTH, profile: 'v2', city: '多垂类' });
+      }
+      return makeSseResponse([
+        { event: 'start', request_id: 'list-1', profile: 'v2', mode: 'dual', city: '多垂类', snapshot: '2026-09-03', query: '口红', provider: 'live', model: 'deepseek-flash' },
+        { event: 'sources', request_id: 'list-1', items: [{ ref: 1, post_id: 'p1', title: '口红攻略', excerpt: '灰调玫瑰豆沙粉', published_at: '2026-05-01', via: [] }] },
+        { event: 'answer_delta', request_id: 'list-1', text: answer },
+        { event: 'done', request_id: 'list-1', answer, kind: 'answer', rounds: 1, failed_calls: [], conflict: false, usage: [], citations: { valid: [1], invalid: [], missing: false, warning: false } },
+      ]);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const user = userEvent.setup();
+    render(<App />);
+    const input = await screen.findByRole('textbox', { name: '输入生活攻略问题' });
+    await user.type(input, '口红');
+    await user.click(screen.getByRole('button', { name: '发送问题' }));
+
+    const log = await screen.findByRole('log', { name: '问答记录' });
+    await waitFor(() => expect(within(log).getByRole('list')).toBeInTheDocument());
+    const items = within(within(log).getByRole('list')).getAllByRole('listitem');
+    expect(items).toHaveLength(2);
+    expect(items[0]).not.toHaveTextContent(/^\s*-/);
+    expect(within(items[0]).getByText('橘朵 #P12').tagName).toBe('STRONG');
+    expect(log.querySelector('img')).toBeNull();
+    expect(items[1]).toHaveTextContent('<img src=x>');
+
+    const refBtn = within(items[1]).getByRole('button', { name: '查看第 1 轮回答的第 1 条参考资料' });
+    await user.click(refBtn);
+    expect(refBtn).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('appends continuation after early verified first paragraph, keeps citations clickable, and records monotonic timings', async () => {
+    const ctrl = makeControlledSseResponse();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input).startsWith('/api/health')) {
+          return Response.json({
+            ...READY_HEALTH,
+            profile: 'v2',
+            city: '多垂类',
+            provider: 'live',
+            model: 'deepseek-flash',
+          });
+        }
+        return ctrl.response;
+      }),
+    );
+
+    const user = userEvent.setup();
+    render(<App />);
+    const input = await screen.findByRole('textbox', { name: '输入生活攻略问题' });
+    await user.type(input, '不用烤箱怎么做芝士蛋糕？');
+    await user.click(screen.getByRole('button', { name: '发送问题' }));
+
+    const request_id = 'early-lead-req-1';
+    await act(async () => {
+      ctrl.push({
+        event: 'start',
+        request_id,
+        profile: 'v2',
+        mode: 'dual',
+        city: '多垂类',
+        snapshot: '2026-09-03',
+        query: '不用烤箱怎么做芝士蛋糕？',
+        provider: 'live',
+        model: 'deepseek-flash',
+      });
+      ctrl.push({
+        event: 'sources',
+        request_id,
+        items: [
+          { ref: 1, post_id: 'p1', title: '免烤芝士配方', excerpt: '饼干碎压底冷藏4小时', published_at: '2026-05-01', via: [] },
+          { ref: 2, post_id: 'p2', title: '低糖酸奶版', excerpt: '酸奶替代一半淡奶油', published_at: '2026-06-01', via: [] },
+        ],
+      });
+    });
+
+    // Progress hints & source panel must NOT count as visible formal answer.
+    expect(window.__agenticMetrics?.turns[0].timing.firstVisibleMonotonicMs).toBeNull();
+
+    // Emit fixed verified first paragraph BEFORE continuation arrives.
+    const firstPara = '免烤箱芝士蛋糕可将饼干碎与黄油压实作底，冷藏4小时定型。[1]';
+    await act(async () => {
+      ctrl.push({ event: 'answer_delta', request_id, text: firstPara });
+    });
+
+    const log = screen.getByRole('log', { name: '问答记录' });
+    expect(within(log).getByText(/免烤箱芝士蛋糕可将饼干碎与黄油压实作底/)).toBeVisible();
+    // Citation [1] is clickable immediately while continuation is still streaming!
+    const ref1 = within(log).getByRole('button', { name: '查看第 1 轮回答的第 1 条参考资料' });
+    await user.click(ref1);
+    expect(ref1).toHaveAttribute('aria-pressed', 'true');
+    const firstVisibleMs = window.__agenticMetrics?.turns[0].timing.firstVisibleMonotonicMs;
+    expect(typeof firstVisibleMs).toBe('number');
+    expect(window.__agenticMetrics?.turns[0].timing.completeMonotonicMs).toBeNull();
+
+    // Append continuation and finish.
+    const contPara = '\n\n偏好低糖版本可用酸奶替代一半淡奶油，口感更清爽。[2]';
+    await act(async () => {
+      ctrl.push({ event: 'answer_delta', request_id, text: contPara });
+      ctrl.push({
+        event: 'done',
+        request_id,
+        ms: 2800,
+        answer: firstPara + contPara,
+        kind: 'answer',
+        rounds: 1,
+        failed_calls: [],
+        conflict: false,
+        usage: [],
+        citations: { valid: [1, 2], invalid: [], missing: false, warning: false },
+        timing: { total_ms: 2800, first_answer_ms: 1750, early_first_paragraph: true },
+      });
+      ctrl.close();
+    });
+
+    // First paragraph remains verbatim and continuation is appended without duplication.
+    expect(within(log).getAllByText(/免烤箱芝士蛋糕可将饼干碎与黄油压实作底/)).toHaveLength(1);
+    expect(within(log).getByText(/偏好低糖版本可用酸奶替代一半淡奶油/)).toBeVisible();
+
+    const metrics = window.__agenticMetrics;
+    expect(metrics?.summary.answeredCount).toBe(1);
+    expect(metrics?.summary.earlyFirstParagraphCount).toBe(1);
+    expect(metrics?.summary.earlyFirstParagraphCoverage).toBe(1);
+    const aligned = metrics?.summary.byRequestId[request_id];
+    expect(aligned?.timing.backendFirstAnswerMs).toBe(1750);
+    expect(aligned?.timing.earlyFirstParagraph).toBe(true);
+    expect(typeof aligned?.timing.completeLatencyMs).toBe('number');
+  });
+});

@@ -1,0 +1,45 @@
+:root {
+  --bg-canvas: #ffffff;
+  --bg-source-panel: #fbfcfb;
+  --bg-accent-soft: #edf6f2;
+  --bg-subtle: #f5f8f6;
+  --bg-warn-soft: #fdf6ee;
+  --bg-error-soft: #fdf2f2;
+
+  --text-primary: #192c28;
+  --text-secondary: #566b65;
+  --text-muted: #6c807a;
+
+  --color-accent: #086551;
+  --color-accent-hover: #065242;
+  --color-accent-active: #054336;
+  --color-warn: #864718;
+  --color-error: #a32929;
+
+  --border-divider: #dde6e2;
+  --border-input: #cbd9d4;
+  --border-warn: #ebd5be;
+  --border-error: #eec8c8;
+
+  --shadow-composer: 0 8px 24px rgba(25, 44, 40, 0.06), 0 1px 3px rgba(25, 44, 40, 0.04);
+
+  --font-sans: system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+
+  --radius-card: 12px;
+  --radius-message: 16px;
+  --radius-composer-home: 18px;
+  --radius-composer-result: 14px;
+  --radius-pill: 999px;
+
+  --header-height: 64px;
+  --max-shell-width: 1440px;
+  --max-home-width: 720px;
+  --max-reading-width: 760px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+}

@@ -1,0 +1,218 @@
+{
+  "profile": "v2",
+  "rubric_version": "rar-v2.0",
+  "answer_model": "deepseek-flash",
+  "judge_model": "deepseek-flash",
+  "strong_retest": {
+    "enabled": false,
+    "model": null,
+    "max_budget_cny": null
+  },
+  "verticals": {
+    "food": "美食",
+    "travel": "旅游",
+    "beauty": "美妆",
+    "parenting": "育儿"
+  },
+  "scenarios": {
+    "multi_constraint": "多条件规划",
+    "follow_up": "需要补查",
+    "conflict": "信息冲突",
+    "insufficient": "资料不足",
+    "clarify": "需要澄清"
+  },
+  "origins": {
+    "post_reverse": "原帖反推",
+    "user_need": "先模拟需求再核对语料",
+    "insufficient": "资料不足",
+    "clarify": "需要澄清"
+  },
+  "quotas": {
+    "total_questions": 100,
+    "per_vertical": 25,
+    "scenario_per_vertical": {
+      "multi_constraint": 8,
+      "follow_up": 7,
+      "conflict": 4,
+      "insufficient": 3,
+      "clarify": 3
+    },
+    "origin_per_vertical": {
+      "post_reverse": 12,
+      "user_need": 7,
+      "insufficient": 3,
+      "clarify": 3
+    },
+    "recommended_scenario_origin_per_vertical": {
+      "multi_constraint": {
+        "post_reverse": 5,
+        "user_need": 3
+      },
+      "follow_up": {
+        "post_reverse": 4,
+        "user_need": 3
+      },
+      "conflict": {
+        "post_reverse": 3,
+        "user_need": 1
+      },
+      "insufficient": {
+        "insufficient": 3
+      },
+      "clarify": {
+        "clarify": 3
+      }
+    }
+  },
+  "arms": {
+    "A": {
+      "label": "A 仅社区",
+      "mode": "community",
+      "allowed_tools": [
+        "community_search"
+      ],
+      "max_queries_per_round": null,
+      "curated_only_evidence": false
+    },
+    "B": {
+      "label": "B 仅精选",
+      "mode": "tag",
+      "allowed_tools": [
+        "tag_search"
+      ],
+      "max_queries_per_round": null,
+      "curated_only_evidence": true
+    },
+    "C": {
+      "label": "C 双路并行",
+      "mode": "dual",
+      "allowed_tools": [
+        "tag_search",
+        "community_search"
+      ],
+      "max_queries_per_round": null,
+      "curated_only_evidence": false
+    },
+    "D": {
+      "label": "D 双路单查询",
+      "mode": "dual",
+      "allowed_tools": [
+        "tag_search",
+        "community_search"
+      ],
+      "max_queries_per_round": 1,
+      "curated_only_evidence": false
+    }
+  },
+  "batches": {
+    "ablation": {
+      "arms": [
+        "A",
+        "B",
+        "C",
+        "D"
+      ],
+      "samples_per_task": 1,
+      "temperatures": {
+        "plan": 0,
+        "check": 0,
+        "facts_v2": 0,
+        "verify_v2": 0,
+        "compose_v2": 0,
+        "compose_continuation_v2": 0,
+        "judge": 0,
+        "judge_v2": 0,
+        "review_blind_v2": 0,
+        "arbitrate_v2": 0
+      }
+    },
+    "sampling": {
+      "arms": [
+        "C"
+      ],
+      "samples_per_task": 8,
+      "temperatures": {
+        "plan": 0.7,
+        "check": 0.7,
+        "facts_v2": 0.3,
+        "verify_v2": 0,
+        "compose_v2": 0.7,
+        "compose_continuation_v2": 0.7,
+        "judge": 0,
+        "judge_v2": 0,
+        "review_blind_v2": 0,
+        "arbitrate_v2": 0
+      }
+    }
+  },
+  "retrieval_budget": {
+    "max_rounds": 2,
+    "max_tool_calls_per_round": 8,
+    "per_call_hits": 3,
+    "round_caps": [
+      4,
+      6
+    ],
+    "excerpt_chars": 400
+  },
+  "scoring": {
+    "pass_threshold": 80.0,
+    "p0_fail_final_score": 0.0,
+    "pass_k_values": [
+      1,
+      2,
+      4,
+      8
+    ],
+    "stability_tiers": {
+      "A": {
+        "label": "稳定通过",
+        "min_passes": 7,
+        "max_passes": 8
+      },
+      "B": {
+        "label": "表现波动",
+        "min_passes": 4,
+        "max_passes": 6
+      },
+      "C": {
+        "label": "偶尔成功",
+        "min_passes": 1,
+        "max_passes": 3
+      },
+      "D": {
+        "label": "本批未通过",
+        "min_passes": 0,
+        "max_passes": 0
+      }
+    }
+  },
+  "review": {
+    "mode": "ai_blind_and_arbitrate",
+    "benchmark_audit_per_vertical": 5,
+    "random_sample_total": 60,
+    "ablation_sample_per_arm": 5,
+    "sampling_sample_per_vertical": 10,
+    "default_seed": 20261226
+  },
+  "runtime": {
+    "default_mode": "offline",
+    "order_seed": 20261226,
+    "max_task_retries": 2,
+    "consecutive_infra_error_limit": 5,
+    "bootstrap_iterations": 2000,
+    "bootstrap_seed": 20261226,
+    "pricing_cny_per_1m": {
+      "cache_hit_per_1m": 0.2,
+      "cache_miss_per_1m": 2.0,
+      "output_per_1m": 3.0
+    },
+    "latency_flags": {
+      "shared_http_pool": true,
+      "query_analysis_cache": true,
+      "parallel_check_facts": false,
+      "parallel_verify_compose": false,
+      "early_first_paragraph": false
+    }
+  }
+}

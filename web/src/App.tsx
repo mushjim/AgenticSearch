@@ -1,0 +1,159 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Composer } from './components/Composer';
+import { Conversation } from './components/Conversation';
+import { Header } from './components/Header';
+import { HomeView } from './components/HomeView';
+import { SourcePanel } from './components/SourcePanel';
+import { useSearchStream } from './hooks/useSearchStream';
+
+export function App() {
+  const {
+    state,
+    health,
+    healthLoading,
+    healthError,
+    checkHealth,
+    setDraft,
+    submitQuery,
+    stopGeneration,
+    retryTurn,
+    recordAnswerPaint,
+    toggleTrace,
+    selectCitation,
+    selectSourceTurn,
+    returnToLatestSources,
+    resetSession,
+  } = useSearchStream();
+
+  const hasConversation = state.turns.length > 0;
+  useEffect(() => {
+    document.title = !health ? '本地攻略问答'
+      : health.profile === 'v2' ? '生活漫游 · 本地攻略问答' : '北京漫游 · 本地攻略问答';
+  }, [health]);
+  const isStreaming = state.activeTurnId !== null;
+  const latestTurn = state.turns[state.turns.length - 1] ?? null;
+
+  const selectedSourceTurn = useMemo(() => {
+    if (!hasConversation) {
+      return null;
+    }
+    const found = state.turns.find((t) => t.turnId === state.selectedSourceTurnId);
+    return found ?? latestTurn;
+  }, [hasConversation, state.turns, state.selectedSourceTurnId, latestTurn]);
+
+  // Announce only major status milestones to screen readers (not per-chunk deltas).
+  const [liveAnnouncement, setLiveAnnouncement] = useState('');
+  const latestStatusKey = latestTurn
+    ? `${latestTurn.turnId}:${latestTurn.status}:${latestTurn.kind ?? ''}`
+    : '';
+
+  useEffect(() => {
+    if (!latestTurn) {
+      setLiveAnnouncement('');
+      return;
+    }
+    switch (latestTurn.status) {
+      case 'planning':
+      case 'searching':
+        setLiveAnnouncement(`第 ${latestTurn.turnIndex} 轮开始检索本地攻略`);
+        break;
+      case 'done':
+        setLiveAnnouncement(
+          latestTurn.kind === 'clarify'
+            ? `第 ${latestTurn.turnIndex} 轮需要补充信息`
+            : latestTurn.kind === 'empty'
+              ? `第 ${latestTurn.turnIndex} 轮检索完成，未找到匹配资料`
+              : `第 ${latestTurn.turnIndex} 轮回答已完成`,
+        );
+        break;
+      case 'stopped':
+        setLiveAnnouncement(`第 ${latestTurn.turnIndex} 轮已停止生成`);
+        break;
+      case 'interrupted':
+      case 'error':
+        setLiveAnnouncement(`第 ${latestTurn.turnIndex} 轮请求未完成，可查看提示或重试`);
+        break;
+      default:
+        break;
+    }
+  }, [latestStatusKey, latestTurn]);
+
+  return (
+    <div className="app-shell">
+      <Header
+        health={health}
+        healthLoading={healthLoading}
+        healthError={healthError}
+        hasConversation={hasConversation}
+        isStreaming={isStreaming}
+        hasUnsentDraft={state.draft.trim().length > 0}
+        onNewChat={resetSession}
+        onRecheckHealth={() => void checkHealth(true)}
+      />
+
+      {!hasConversation ? (
+        <HomeView
+          draft={state.draft}
+          onDraftChange={setDraft}
+          onSubmit={(q) => void submitQuery(q)}
+          health={health}
+          healthLoading={healthLoading}
+          healthError={healthError}
+          onRecheckHealth={() => void checkHealth(true)}
+        />
+      ) : (
+        <div className="result-shell">
+          <div className="result-layout">
+            <main className="conversation-column" aria-label="问答区">
+              <Conversation
+                turns={state.turns}
+                activeTurnId={state.activeTurnId}
+                selectedSourceTurnId={selectedSourceTurn?.turnId ?? null}
+                selectedCitationRef={state.selectedCitationRef}
+                onToggleTrace={toggleTrace}
+                onSelectCitation={selectCitation}
+                onSelectSourceTurn={selectSourceTurn}
+                onRetry={(id) => void retryTurn(id)}
+                onAnswerPaint={recordAnswerPaint}
+              />
+
+              <div className="result-composer-dock">
+                <div className="result-composer-inner">
+                  <Composer
+                    variant="result"
+                    multiCategory={!health || health.profile === 'v2'}
+                    value={state.draft}
+                    onChange={setDraft}
+                    onSubmit={(q) => void submitQuery(q)}
+                    onStop={stopGeneration}
+                    isStreaming={isStreaming}
+                    hintText={
+                      state.pendingClarification
+                        ? '正在等待补充地点或条件，直接输入即可接续原问题'
+                        : isStreaming
+                          ? '生成期间可编辑下一条草稿，点击右侧可随时停止'
+                          : 'Enter 发送 · Shift + Enter 换行'
+                    }
+                  />
+                </div>
+              </div>
+            </main>
+
+            <SourcePanel
+              turn={selectedSourceTurn}
+              selectedCitationRef={state.selectedCitationRef}
+              isInspectingHistory={state.isInspectingHistory}
+              onReturnToLatest={returnToLatestSources}
+            />
+          </div>
+        </div>
+      )}
+
+      <div className="sr-only" aria-live="polite" aria-atomic="true">
+        {liveAnnouncement}
+      </div>
+    </div>
+  );
+}
+
+export default App;

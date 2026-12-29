@@ -1,0 +1,14 @@
+/data/raw/
+/data/corpus/
+/data/corpus_v2/
+/data/models/
+/work/
+/runs/
+__pycache__/
+*.py[cod]
+.env
+.venv/
+/web/node_modules/
+/web/dist/
+/web/*.tsbuildinfo
+/.agents/skills/impeccable/
