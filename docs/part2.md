@@ -61,7 +61,7 @@ $py = '.\.venv\Scripts\python.exe'
 
 ```powershell
 $py = '.\.venv\Scripts\python.exe'
-if (-not (Test-Path -LiteralPath '.env')) { Copy-Item -LiteralPath '.env.example' -Destination '.env' }
+# 在项目根目录的 .env 中配置 DEEPSEEK_API_KEY
 # 本地配置完成并准备好付费验证后再执行下面几行
 & $py -m backend.app review --live --limit 2
 & $py -m backend.app review --live

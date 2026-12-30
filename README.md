@@ -124,7 +124,7 @@ $response = Invoke-WebRequest -Uri 'http://127.0.0.1:8000/api/search' -Method Po
 $response.Content
 ```
 
-**启用 DeepSeek 会产生费用。** 仅在需要在线生成时，参考 [.env.example](.env.example) 在本地 `.env` 配置 `DEEPSEEK_API_KEY`，可选配置 `DEEPSEEK_MODEL`。问题、必要上下文与相关帖子摘录可能发送给模型服务。不要提交密钥、原始帖子全文或带访问参数的链接。
+**启用 DeepSeek 会产生费用。** 仅在需要在线生成时，在项目根目录创建 `.env`，填写 `DEEPSEEK_API_KEY=你的密钥`，可选配置 `DEEPSEEK_MODEL`。问题、必要上下文与相关帖子摘录可能发送给模型服务。不要提交密钥、原始帖子全文或带访问参数的链接。
 
 | 目标 | 操作 |
 |---|---|
