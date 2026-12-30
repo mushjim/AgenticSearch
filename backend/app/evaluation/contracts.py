@@ -12,7 +12,7 @@ from ..prompts import PROMPT_VERSIONS
 from ..schemas import QueryText, ROOT, Record, SearchContext, Text
 from ..store import digest, fingerprint, read_lines
 
-EVAL_CONFIG_PATH = ROOT / "config/evaluation_v2.json"
+EVAL_CONFIG_PATH = ROOT / "config/evaluation.json"
 EVAL_RUNS_ROOT = ROOT / "runs/v2/qa_eval"
 EVAL_DATA_ROOT = ROOT / "data/eval_v2"
 
@@ -673,7 +673,7 @@ def compute_eval_fingerprints(
         ROOT / "backend/app/hybrid.py",
         ROOT / "backend/app/router.py",
     ]
-    eval_pkg = ROOT / "backend/app/evaluation_v2"
+    eval_pkg = ROOT / "backend/app/evaluation"
     if eval_pkg.exists():
         code_files.extend(sorted(eval_pkg.glob("*.py")))
     code_hashes = {

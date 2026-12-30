@@ -1,4 +1,4 @@
-"""CLI entry point: python -m backend.app.evaluation_v2 <validate|offline|benchmark|run|review|report>."""
+"""CLI entry point: python -m backend.app.evaluation <validate|offline|benchmark|run|review|report>."""
 from __future__ import annotations
 
 import argparse
@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Sequence
 
 from ..retrieval import Retriever
-from ..store import Corpus, load_v2_bundle, save
+from ..store import Corpus, load_bundle, save
 from .benchmark import (
     audit_benchmark_dir,
     create_synthetic_benchmark,
@@ -53,7 +53,7 @@ def _cmd_validate(args: argparse.Namespace) -> int:
     }
 
     if args.benchmark_dir:
-        corpus = Corpus(profile="v2") if args.check_corpus else None
+        corpus = Corpus() if args.check_corpus else None
         manifest, questions, _ = load_benchmark_dataset(
             Path(args.benchmark_dir),
             require_full_100=args.require_full_100,
@@ -118,7 +118,7 @@ def _cmd_benchmark(args: argparse.Namespace) -> int:
         print(json.dumps({"output": str(out_path), "count": len(items)}, ensure_ascii=False, indent=2))
         return 0
 
-    corpus = Corpus(profile="v2")
+    corpus = Corpus()
     if args.action == "synthetic":
         manifest, questions, _ = create_synthetic_benchmark(
             Path(args.output_dir),
@@ -185,8 +185,8 @@ def _cmd_benchmark(args: argparse.Namespace) -> int:
 
 def _cmd_offline(args: argparse.Namespace) -> int:
     cfg = load_eval_config(Path(args.config))
-    corpus = Corpus(profile="v2")
-    retriever = Retriever(corpus, **load_v2_bundle(corpus=corpus))
+    corpus = Corpus()
+    retriever = Retriever(corpus, **load_bundle(corpus=corpus))
 
     run_dir = Path(args.run_dir) if args.run_dir else (EVAL_RUNS_ROOT / f"offline-{args.run_id}")
     if args.benchmark_dir:
@@ -277,8 +277,8 @@ def _cmd_run(args: argparse.Namespace) -> int:
     if args.strong_retest:
         raise ValueError("首轮评测未开放强模型复测接口；请在首轮完成后另行授权配置。")
 
-    corpus = Corpus(profile="v2")
-    retriever = Retriever(corpus, **load_v2_bundle(corpus=corpus))
+    corpus = Corpus()
+    retriever = Retriever(corpus, **load_bundle(corpus=corpus))
     bench_dir = Path(args.benchmark_dir)
     manifest, questions, rubrics = load_benchmark_dataset(
         bench_dir,
@@ -359,8 +359,8 @@ def _cmd_review(args: argparse.Namespace) -> int:
 
     if args.action == "run":
         mode = "live" if args.live else "offline"
-        corpus = Corpus(profile="v2")
-        bundle = load_v2_bundle(corpus=corpus)
+        corpus = Corpus()
+        bundle = load_bundle(corpus=corpus)
         res = asyncio.run(
             run_ai_review(
                 journal=journal,
@@ -436,8 +436,8 @@ def _cmd_report(args: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="python -m backend.app.evaluation_v2",
-        description="Agentic Search V2 正式问答评测工具（全 AI 审核与复审，默认离线，只读校验/规划/状态/重算零外部请求）。",
+        prog="python -m backend.app.evaluation",
+        description="Agentic Search 正式问答评测工具（全 AI 审核与复审，默认离线，只读校验/规划/状态/重算零外部请求）。",
     )
     parser.add_argument("--config", default=str(EVAL_CONFIG_PATH), help="评测配置文件路径")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -448,7 +448,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_val.add_argument("--run-dir", help="待校验运行目录")
     p_val.add_argument("--require-full-100", action="store_true", help="强制检查 100 题四领域配额")
     p_val.add_argument("--require-frozen", action="store_true", help="强制检查题库已冻结且非合成")
-    p_val.add_argument("--check-corpus", action="store_true", help="校验参考帖是否存在于 V2 语料中")
+    p_val.add_argument("--check-corpus", action="store_true", help="校验参考帖是否存在于语料中")
     p_val.add_argument("--estimate-cost", action="store_true", help="输出 400+800 轨迹费用区间估算")
     p_val.set_defaults(func=_cmd_validate)
 

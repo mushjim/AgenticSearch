@@ -7,7 +7,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from backend.app.evaluation_v2.benchmark import (
+from backend.app.evaluation.benchmark import (
     audit_benchmark_dir,
     create_synthetic_benchmark,
     find_near_duplicate,
@@ -16,7 +16,7 @@ from backend.app.evaluation_v2.benchmark import (
     run_benchmark_ai_audit,
     select_benchmark_human_spotcheck,
 )
-from backend.app.evaluation_v2.contracts import (
+from backend.app.evaluation.contracts import (
     QuestionRecord,
     RubricRecord,
     RunManifest,
@@ -27,8 +27,8 @@ from backend.app.evaluation_v2.contracts import (
     utc_now_iso,
     validate_question_rubric_alignment,
 )
-from backend.app.evaluation_v2.journal import RunJournal
-from backend.app.evaluation_v2.schedule import build_schedule, validate_schedule
+from backend.app.evaluation.journal import RunJournal
+from backend.app.evaluation.schedule import build_schedule, validate_schedule
 from backend.app.store import Corpus, digest, save
 
 
@@ -183,7 +183,7 @@ class EvaluationV2ContractsAndScheduleTests(unittest.TestCase):
         self.assertIsNotNone(hit)
         self.assertEqual(hit["match_type"], "exact")
 
-        corpus = Corpus(profile="v2")
+        corpus = Corpus()
         with tempfile.TemporaryDirectory() as tmp:
             bench_dir = Path(tmp) / "formal100"
             _, questions, rubrics = create_synthetic_benchmark(bench_dir, corpus=corpus, count=100)

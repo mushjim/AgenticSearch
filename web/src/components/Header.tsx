@@ -25,9 +25,8 @@ export function Header({
 }: HeaderProps) {
   const [confirmReset, setConfirmReset] = useState(false);
 
-  const v2 = health?.profile === 'v2';
   const verticals = health?.verticals?.length ? health.verticals : ['美食', '旅游', '美妆', '育儿'];
-  const cityLabel = v2 ? `${verticals.length} 垂类（${verticals.join('·')}）` : health?.city || '北京';
+  const scopeLabel = `${verticals.length} 垂类（${verticals.join('·')}）`;
   const snapshotLabel = health?.snapshot ? `快照 ${health.snapshot}` : null;
   const providerLabel = !health ? '正在连接' :
     health.provider === 'live' ? '在线模型模式' : '离线本地模式';
@@ -52,14 +51,14 @@ export function Header({
         <div className="brand-group">
           <BrandMark className="brand-mark" />
           <div className="brand-text">
-            <span className="brand-name">{!health ? '本地攻略问答' : v2 ? '生活漫游' : '北京漫游'}</span>
+            <span className="brand-name">生活漫游</span>
             <span className="brand-meta">
               {!health ? (
                 healthLoading ? '正在检查本地资料...' : '等待连接'
               ) : snapshotLabel ? (
-                `${cityLabel} · ${snapshotLabel}`
+                `${scopeLabel} · ${snapshotLabel}`
               ) : (
-                `${cityLabel} · 本地攻略`
+                `${scopeLabel} · 本地攻略`
               )}
             </span>
           </div>

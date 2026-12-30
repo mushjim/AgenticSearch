@@ -27,9 +27,8 @@ export function App() {
 
   const hasConversation = state.turns.length > 0;
   useEffect(() => {
-    document.title = !health ? '本地攻略问答'
-      : health.profile === 'v2' ? '生活漫游 · 本地攻略问答' : '北京漫游 · 本地攻略问答';
-  }, [health]);
+    document.title = '生活漫游 · 本地攻略问答';
+  }, []);
   const isStreaming = state.activeTurnId !== null;
   const latestTurn = state.turns[state.turns.length - 1] ?? null;
 
@@ -121,7 +120,6 @@ export function App() {
                 <div className="result-composer-inner">
                   <Composer
                     variant="result"
-                    multiCategory={!health || health.profile === 'v2'}
                     value={state.draft}
                     onChange={setDraft}
                     onSubmit={(q) => void submitQuery(q)}

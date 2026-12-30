@@ -9,21 +9,6 @@ export interface RecommendedQuestion {
 }
 
 export const RECOMMENDED_QUESTIONS: RecommendedQuestion[] = [
-  {
-    label: '地坛到五道营怎么走？',
-    query: '地坛公园到五道营胡同怎么走？坐地铁在哪个出口下车？',
-  },
-  {
-    label: '陪父母少走路',
-    query: '带父母从和平里北街经地坛、五道营到雍和宫，能保证全程不超过 3 公里且无台阶吗？',
-  },
-  {
-    label: '八达岭直通车',
-    query: '带父母去八达岭，直通车从哪里出发？',
-  },
-];
-
-const V2_QUESTIONS: RecommendedQuestion[] = [
   { label: '免烤箱芝士蛋糕', query: '不用烤箱怎么做芝士蛋糕？' },
   { label: '八达岭交通', query: '去八达岭长城怎么坐高铁？' },
   { label: '黄皮选口红', query: '黄皮怎么选粉色口红？' },
@@ -50,7 +35,6 @@ export function HomeView({
   onRecheckHealth,
 }: HomeViewProps) {
   const composerRef = useRef<ComposerHandle | null>(null);
-  const v2 = health?.profile === 'v2';
   const [pendingRec, setPendingRec] = useState<RecommendedQuestion | null>(null);
 
   const applyRecommendation = (rec: RecommendedQuestion) => {
@@ -76,11 +60,9 @@ export function HomeView({
       <div className="home-center">
         <div className="home-hero">
           <TempleSketch className="home-sketch" />
-          <h1 className="home-title">{!health || v2 ? '今天想查什么攻略？' : '想在北京怎么逛？'}</h1>
+          <h1 className="home-title">今天想查什么攻略？</h1>
           <p className="home-subtitle">
-            {!health ? '写下你的问题，查看每条建议对应的本地攻略摘录。'
-              : v2 ? '从美食、旅游、美妆和育儿笔记中查找经验，逐条对照原文。'
-              : '写下想去的地点、同行人和限制条件，查看每条建议对应的本地攻略摘录。'}
+            从美食、旅游、美妆和育儿笔记中查找经验，逐条对照原文。
           </p>
         </div>
 
@@ -112,8 +94,6 @@ export function HomeView({
         <Composer
           ref={composerRef}
           variant="home"
-          multiCategory={!health || v2}
-          placeholder={!health ? '输入你想了解的问题…' : undefined}
           value={draft}
           onChange={(val) => {
             onDraftChange(val);
@@ -151,7 +131,7 @@ export function HomeView({
         )}
 
         <div className="recommendations" aria-label="推荐问题">
-          {health && (v2 ? V2_QUESTIONS : RECOMMENDED_QUESTIONS).map((rec) => (
+          {RECOMMENDED_QUESTIONS.map((rec) => (
             <button
               key={rec.label}
               type="button"

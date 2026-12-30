@@ -1,7 +1,6 @@
 export type SearchMode = 'dual' | 'community' | 'tag';
 
 export interface HealthInfo {
-  profile?: 'v1' | 'v2';
   verticals?: string[];
   taxonomy?: { l1: number; l2: number; l3: number } | null;
   status: string;
@@ -74,7 +73,6 @@ export interface ToolHitSummary {
 }
 
 export interface StartEvent {
-  profile?: HealthInfo['profile'];
   verticals?: string[];
   event: 'start';
   request_id: string;
@@ -282,7 +280,6 @@ export interface TurnTiming {
 }
 
 export interface TurnRecord {
-  profile?: HealthInfo['profile'];
   turnId: string;
   turnIndex: number;
   requestId: string | null;

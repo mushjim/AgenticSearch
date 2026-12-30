@@ -9,9 +9,9 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from backend.app.evaluation_v2.__main__ import main as eval_v2_main
-from backend.app.evaluation_v2.benchmark import create_synthetic_benchmark
-from backend.app.evaluation_v2.contracts import (
+from backend.app.evaluation.__main__ import main as eval_v2_main
+from backend.app.evaluation.benchmark import create_synthetic_benchmark
+from backend.app.evaluation.contracts import (
     AdjudicationRecord,
     FailureAttribution,
     QuestionRecord,
@@ -27,8 +27,8 @@ from backend.app.evaluation_v2.contracts import (
     trajectory_content_fingerprint,
     utc_now_iso,
 )
-from backend.app.evaluation_v2.journal import RunJournal
-from backend.app.evaluation_v2.metrics import (
+from backend.app.evaluation.journal import RunJournal
+from backend.app.evaluation.metrics import (
     classify_stability_tier,
     compute_paired_comparisons,
     mcnemar_exact_p,
@@ -36,10 +36,10 @@ from backend.app.evaluation_v2.metrics import (
     summarize_ablation,
     summarize_sampling_stability,
 )
-from backend.app.evaluation_v2.report import generate_evaluation_report
-from backend.app.evaluation_v2.review import apply_adjudications, export_review_csv, plan_ai_review, run_ai_review
-from backend.app.evaluation_v2.schedule import build_schedule
-from backend.app.evaluation_v2.scoring import (
+from backend.app.evaluation.report import generate_evaluation_report
+from backend.app.evaluation.review import apply_adjudications, export_review_csv, plan_ai_review, run_ai_review
+from backend.app.evaluation.schedule import build_schedule
+from backend.app.evaluation.scoring import (
     analyze_citations_v2,
     assert_judge_payload_blinded,
     build_blinded_judge_payload_v2,

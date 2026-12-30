@@ -22,8 +22,8 @@ from .latency import LatencyFlags, RuntimeBudgetController
 from .llm import DeepSeek, ModelError
 from .offline import Offline
 from .retrieval import Retriever
-from .schemas import ROOT, SearchRequest, active_profile
-from .store import Corpus, load_pool, load_v2_bundle
+from .schemas import ROOT, SearchRequest
+from .store import Corpus, load_bundle
 
 logger = logging.getLogger("agentic_search.api")
 
@@ -42,13 +42,11 @@ class RuntimeState:
     corpus: Corpus | None = None
     retriever: Retriever | None = None
     client_factory: Callable[[], object] | None = None
-    profile: str = "v1"
     latency_flags: LatencyFlags = field(default_factory=LatencyFlags.from_env)
     budget_controller: RuntimeBudgetController | None = None
 
     def health_payload(self) -> dict:
         return {
-            "profile": self.profile,
             "verticals": self.corpus.verticals if self.corpus else [],
             "taxonomy": self.corpus.meta.get("taxonomy") if self.corpus else None,
             "status": self.status,
@@ -68,25 +66,23 @@ def _use_live_from_env() -> bool:
     return os.environ.get("AGENTIC_SEARCH_LIVE", "").strip().lower() in ("1", "true", "yes")
 
 
-def load_runtime_state(live: bool | None = None, profile=None, *, flags: LatencyFlags | None = None) -> RuntimeState:
-    profile = active_profile(profile)
+def load_runtime_state(live: bool | None = None, *, flags: LatencyFlags | None = None) -> RuntimeState:
     use_live = _use_live_from_env() if live is None else live
     provider = "live" if use_live else "offline"
     latency_flags = flags if flags is not None else LatencyFlags.from_env()
     client_factory = (
         (lambda: DeepSeek.configured(shared_pool=latency_flags.shared_http_pool))
         if use_live
-        else (lambda: Offline(profile))
+        else Offline
     )
 
     try:
-        probe_client = DeepSeek.configured(shared_pool=False) if use_live else Offline(profile)
+        probe_client = DeepSeek.configured(shared_pool=False) if use_live else Offline()
         model_name = probe_client.model
     except ModelError as exc:
         return RuntimeState(
             ready=False,
             status="config_error",
-            profile=profile,
             city=None,
             snapshot=None,
             provider=provider,
@@ -99,34 +95,28 @@ def load_runtime_state(live: bool | None = None, profile=None, *, flags: Latency
 
     corpus = None
     try:
-        corpus = Corpus(profile=profile)
-    except (OSError, ValueError, KeyError) as exc:
+        corpus = Corpus()
+    except (OSError, ValueError, KeyError):
         return RuntimeState(
             ready=False,
             status="corpus_not_ready",
-            profile=profile,
             city=None,
             snapshot=None,
             provider=provider,
             model=model_name,
             mode="dual",
             counts=None,
-            message="请先运行 python -m backend.app build-v2" if profile == "v2" else "本地语料或清单未就绪，请先核对 data/corpus 文件。",
+            message="请先运行 python -m backend.app build",
             latency_flags=latency_flags,
         )
 
     try:
-        if profile == "v2":
-            retriever = Retriever(corpus, **load_v2_bundle(corpus=corpus))
-            labels = retriever.labels
-        else:
-            labels = load_pool(corpus, probe_client)
-            retriever = Retriever(corpus, labels)
+        retriever = Retriever(corpus, **load_bundle(corpus=corpus))
+        labels = retriever.labels
     except ModelError as exc:
         return RuntimeState(
             ready=False,
             status="index_not_ready",
-            profile=profile,
             city=corpus.city,
             snapshot=corpus.snapshot,
             provider=provider,
@@ -140,7 +130,6 @@ def load_runtime_state(live: bool | None = None, profile=None, *, flags: Latency
         return RuntimeState(
             ready=False,
             status="index_error",
-            profile=profile,
             city=corpus.city,
             snapshot=corpus.snapshot,
             provider=provider,
@@ -154,7 +143,6 @@ def load_runtime_state(live: bool | None = None, profile=None, *, flags: Latency
     return RuntimeState(
         ready=True,
         status="ok",
-        profile=profile,
         city=corpus.city,
         snapshot=corpus.snapshot,
         provider=provider,
@@ -171,7 +159,7 @@ def load_runtime_state(live: bool | None = None, profile=None, *, flags: Latency
         latency_flags=latency_flags,
         budget_controller=(
             RuntimeBudgetController.for_model(model_name, latency_flags)
-            if (use_live and profile == "v2")
+            if use_live
             else None
         ),
     )
@@ -325,15 +313,25 @@ def create_app(
                 except asyncio.CancelledError:
                     pass
                 total_ms = int((time.monotonic() - started) * 1000)
+                usage_list = getattr(client, "usage", [])
+                last_err = next(
+                    (
+                        f"{u.get('stage')}:{u.get('validation_error') or u.get('error_reason') or u.get('finish_reason')}"
+                        for u in reversed(usage_list)
+                        if u.get("validation_error") or u.get("error_reason") or u.get("finish_reason") == "length"
+                    ),
+                    "-",
+                )
                 logger.info(
-                    "search_stream request_id=%s status=%s total_ms=%s first_answer_ms=%s early_lead=%s rounds=%s usage_calls=%s",
+                    "search_stream request_id=%s status=%s total_ms=%s first_answer_ms=%s early_lead=%s rounds=%s usage_calls=%s last_err=%s",
                     request_id or "-",
                     terminal_status,
                     total_ms,
                     first_answer_ms,
                     early_first_paragraph,
                     rounds,
-                    len(getattr(client, "usage", [])),
+                    len(usage_list),
+                    last_err,
                 )
                 await client.close()
 

@@ -42,7 +42,7 @@ from .runner import MockV2Transport
 HISTORICAL_SOURCES: tuple[tuple[str, Path], ...] = (
     ("dev_cases", ROOT / "config/dev_cases.json"),
     ("v1_benchmark", ROOT / "config/benchmark.json"),
-    ("v2_retrieval_rewrites", ROOT / "config/retrieval_cases_v2.json"),
+    ("v2_retrieval_rewrites", ROOT / "config/retrieval_cases.json"),
     ("v2_live_36_cases", ROOT / "runs/v2/live-verified-20261226/cases.json"),
 )
 

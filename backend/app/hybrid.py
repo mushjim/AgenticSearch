@@ -7,7 +7,7 @@ import unicodedata
 import numpy as np
 from rank_bm25 import BM25Okapi
 
-from backend.scripts.build_corpus_v2 import CFG
+from backend.scripts.build_corpus import CFG
 from .retrieval import COMMUNITY, STOP, jieba, excerpt
 from .router import RoutedQuery
 from .freshness import PENALTY, freshness_policy
@@ -17,7 +17,8 @@ GENERIC = (STOP - {"北京", "旅游", "路线"}) | set(
     "门票 预约 多少钱 方便 怎么样 购买 有没有 价格 便宜 好吃 开车 介绍 教程 选择 办法 直接".split())
 ATTR_STOP = set(
     "宝宝 孩子 妈妈 爸爸 家长 老人 父母 黄调 粉调 冷调 暖调 中性调 涂抹 卡粉 斑驳 换乘 汤底 "
-    "干皮 油皮 混干 混油 黄皮 白皮 深唇 浅唇 橄榄皮 显白 素颜 试色 持妆 遮瑕 补水 保湿 控油".split())
+    "干皮 油皮 混干 混油 黄皮 白皮 深唇 浅唇 橄榄皮 显白 素颜 试色 持妆 遮瑕 补水 保湿 控油 "
+    "克重 安全性 性价比 实用性 舒适度 保质期 持久度 持妆力 遮盖力 适配度".split())
 GENERIC_STEMS = set(
     "湿地 森林 主题 人民 城市 生态 亲子 免费 附近 网红 这家 那家 一个 儿童 宝宝 "
     "持妆 养肤 控油 保湿 美白 抗老 清爽 物理 化学 防水 野生 海洋 植物 动物".split())

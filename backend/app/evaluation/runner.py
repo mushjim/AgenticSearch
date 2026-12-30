@@ -15,7 +15,7 @@ from ..agent import Agent
 from ..latency import LatencyFlags
 from ..llm import BudgetExceededError, DeepSeek, ModelError
 from ..retrieval import Retriever
-from ..store import Corpus, load_v2_bundle
+from ..store import Corpus, load_bundle
 from .contracts import (
     ArmName,
     BatchName,

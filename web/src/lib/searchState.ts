@@ -41,7 +41,6 @@ export type SessionAction =
   | { type: 'SET_DRAFT'; draft: string }
   | {
       type: 'START_TURN';
-      profile?: TurnRecord['profile'];
       turnId: string;
       query: string;
       contextSnapshot: SearchContext | null;
@@ -74,12 +73,10 @@ function createTurn(
   turnIndex: number,
   query: string,
   contextSnapshot: SearchContext | null,
-  profile: TurnRecord['profile'],
   submittedAtMs: number,
 ): TurnRecord {
   return {
     turnId,
-    profile,
     turnIndex,
     requestId: null,
     query,
@@ -153,7 +150,6 @@ function applySseEvent(turn: TurnRecord, event: AgentSseEvent, receivedAtMs: num
       return {
         ...turn,
         requestId: event.request_id,
-        profile: event.profile ?? turn.profile,
         status: 'planning',
         provider: event.provider,
         model: event.model,
@@ -410,7 +406,6 @@ export function sessionReducer(state: SessionState, action: SessionAction): Sess
         nextIndex,
         action.query,
         action.contextSnapshot,
-        action.profile,
         action.submittedAtMs ?? monotonicNow(),
       );
       return {

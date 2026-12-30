@@ -24,7 +24,7 @@ from backend.app.latency import (
 from backend.app.llm import DeepSeek
 from backend.app.retrieval import COMMUNITY, MODES, Retriever, TAG, merge
 from backend.app.schemas import CONFIG, ROOT
-from backend.app.store import Corpus, load_v2_bundle, save
+from backend.app.store import Corpus, load_bundle, save
 
 HISTORICAL_RUN = ROOT / "runs/v2/live-verified-20261226"
 CASES_PATH = ROOT / "runs/v2/live-audit-20261226/cases.json"
@@ -59,8 +59,8 @@ def _case_category(case: dict) -> str:
 
 def replay_fixed_queries(trace_dir: Path = HISTORICAL_RUN / "traces", cases_path: Path = CASES_PATH) -> dict:
     """Verify 100% retrieval invariance (order, excerpts, refs) with query analysis cache OFF vs ON."""
-    corpus = Corpus(profile="v2")
-    bundle = load_v2_bundle(corpus=corpus)
+    corpus = Corpus()
+    bundle = load_bundle(corpus=corpus)
     retriever = Retriever(corpus, **bundle)
     cases = json.loads(cases_path.read_text("utf-8"))
 
@@ -254,8 +254,8 @@ async def run_paired_live(
     seed: int = 42,
 ) -> dict:
     """Alternately run baseline and candidate arms on the same frozen corpus and cases."""
-    corpus = Corpus(profile="v2")
-    bundle = load_v2_bundle(corpus=corpus)
+    corpus = Corpus()
+    bundle = load_bundle(corpus=corpus)
     retriever = Retriever(corpus, **bundle)
     cases = json.loads(CASES_PATH.read_text("utf-8"))
     if case_ids:

@@ -26,7 +26,7 @@ from .latency import (
 from .llm import ModelError, validated
 from .prompts import ANSWER_V2, COMMON_V2, PROMPT_VERSIONS
 from .retrieval import MODES, merge, norm
-from .schemas import CONFIG, LEAVES, Check, Plan, SearchContext
+from .schemas import CONFIG, Check, Plan, SearchContext
 
 
 def check_refs(answer, sources):
@@ -142,11 +142,10 @@ class Agent:
             return dict(event=name, request_id=request_id, ms=int((time.monotonic() - started) * 1000), **data)
 
         city, snapshot = self.corpus.city, self.corpus.snapshot
-        scope = {"profile": "v2", "verticals": self.corpus.verticals} if self.router else {}
-        dates = request_dates(query, snapshot, as_of=self.as_of) if self.router else {}
+        scope = {"verticals": self.corpus.verticals}
+        dates = request_dates(query, snapshot, as_of=self.as_of)
         verification = None
-        taxonomy = {} if self.router else {"taxonomy": LEAVES}
-        validation = {"leaves": {}} if self.router else None
+        validation = {"leaves": {}}
         yield event(
             "start",
             mode=mode,
@@ -155,7 +154,7 @@ class Agent:
             query=query,
             provider=self.client.kind,
             model=self.client.model,
-            **({"current_date": dates["current_date"]} if dates else {}),
+            current_date=dates["current_date"],
             **scope,
         )
         answer, kind, rounds, conflict = "", "answer", 0, False
@@ -165,8 +164,8 @@ class Agent:
         spec_facts_task: asyncio.Task | None = None
         spec_facts_sig: dict | None = None
         spec_facts_records: list[dict] = []
-        use_v2_live = bool(self.router and self.client.kind == "live")
-        time_sensitive = freshness_policy(query) == "volatile" if self.router else False
+        use_live = self.client.kind == "live"
+        time_sensitive = freshness_policy(query) == "volatile"
 
         try:
             if cancelled():
@@ -178,7 +177,7 @@ class Agent:
                 ctx["context"] = parsed_context.model_dump()
             t_plan = time.monotonic()
             plan = await validated(
-                self.client, "plan", {**ctx, **taxonomy}, Plan, context=validation, cancelled=cancelled
+                self.client, "plan", ctx, Plan, context=validation, cancelled=cancelled
             )
             stage_timings["plan_ms"] = int((time.monotonic() - t_plan) * 1000)
             if cancelled():
@@ -187,9 +186,7 @@ class Agent:
             ctx.update(hard=plan.hard, soft=plan.soft)
             if plan.resolved_query.strip():
                 ctx["resolved_query"] = plan.resolved_query.strip()
-            if plan.action == "outside":
-                kind, answer = "outside", f"当前知识库仅覆盖{city}，无法核实其他城市的行程。"
-            elif plan.action == "clarify":
+            if plan.action == "clarify":
                 kind, answer = "clarify", plan.question
             else:
                 planned_r1 = [q.query for q in plan.queries]
@@ -265,7 +262,7 @@ class Agent:
                     # Step 3A: optionally overlap round-1 check with speculative facts_v2.
                     # Realtime queries inherently carry a realtime gap, so skip gap="" speculation for them.
                     if (
-                        use_v2_live
+                        use_live
                         and self.flags.parallel_check_facts
                         and sources
                         and not failed
@@ -283,7 +280,7 @@ class Agent:
                         est_prompt = conservative_prompt_tokens(
                             COMMON_V2 + ANSWER_V2, json.dumps(spec_facts_data, ensure_ascii=False)
                         )
-                        est_cost = estimate_speculative_call_cost(est_prompt, 2000)
+                        est_cost = estimate_speculative_call_cost(est_prompt, 3000)
                         acquired, pause_reason = spec_guard.try_acquire(self.client, estimated_cost=est_cost)
                         if acquired:
                             spec_facts_sig = facts_input_signature(
@@ -327,7 +324,6 @@ class Agent:
                         "check",
                         {
                             **ctx,
-                            **taxonomy,
                             "searched": history,
                             "sources": evidence(sources),
                             "failed_calls": failed,
@@ -380,16 +376,14 @@ class Agent:
                 if not answer and not sources:
                     if failed:
                         raise ModelError("部分检索失败，不能据此判定没有资料。", True)
-                    kind, answer = "empty", "本地资料未找到匹配证据，无法确认。请补充具体景点或路线。"
-                    if self.router:
-                        answer = "本地快照未找到匹配资料，无法确认。请核对名称或补充关键词。"
+                    kind, answer = "empty", "本地快照未找到匹配资料，无法确认。请核对名称或补充关键词。"
             if cancelled():
                 return
             yield event("sources", items=sources)
             if cancelled():
                 return
-            use_v2_compose = bool(not answer and use_v2_live)
-            notice = "" if use_v2_compose else realtime_notice(ctx)
+            use_live_compose = bool(not answer and use_live)
+            notice = "" if use_live_compose else realtime_notice(ctx)
             if notice:
                 notice += "\n"
                 if first_answer_ms is None and notice.strip():
@@ -407,7 +401,7 @@ class Agent:
                     first_answer_ms = int((time.monotonic() - started) * 1000)
                 yield event("answer_delta", text=answer)
                 answer = notice + answer
-            elif use_v2_compose:
+            elif use_live_compose:
                 answer = ""
                 facts_data = {
                     **ctx,

@@ -138,21 +138,14 @@ export function SourcePanel({
             <SearchIcon className="source-state-icon" />
             <p className="source-state-title">正在检索本地攻略</p>
             <p className="source-state-desc">
-              {turn.profile === 'v1' ? '并行查找精选库与社区库中的北京出行资料…'
-                : turn.profile === 'v2' ? '并行查找精选库与社区库中的生活攻略…' : '正在查找精选库与社区库中的资料…'}
+              并行查找精选库与社区库中的生活攻略…
             </p>
           </div>
         ) : turn.sources.length === 0 ? (
-          turn.kind === 'outside' ? (
+          turn.kind === 'clarify' ? (
             <div className="source-state-box">
-              <AlertIcon className="source-state-icon" />
-              <p className="source-state-title">当前仅覆盖北京</p>
-              <p className="source-state-desc">本地知识库不包含其他城市的攻略资料，因此未执行检索。</p>
-            </div>
-          ) : turn.kind === 'clarify' ? (
-            <div className="source-state-box">
-              <p className="source-state-title">{turn.profile === 'v2' ? '等待补充条件' : '等待补充目的地'}</p>
-              <p className="source-state-desc">{turn.profile === 'v2' ? '补充具体需求后，系统将继续检索。' : '补充具体北京景点或路线后，系统会立刻检索本地攻略并展示对应摘录。'}</p>
+              <p className="source-state-title">等待补充条件</p>
+              <p className="source-state-desc">补充具体需求后，系统将继续检索。</p>
             </div>
           ) : turn.status === 'error' || turn.status === 'interrupted' ? (
             <div className="source-state-box source-state-box--error">
@@ -173,8 +166,7 @@ export function SourcePanel({
             <div className="source-state-box">
               <p className="source-state-title">本轮未找到相关资料</p>
               <p className="source-state-desc">
-                {turn.profile === 'v2' ? '你可以尝试其他关键词，或点击历史回答中的引用编号回看先前资料。'
-                  : '本地快照未命中匹配帖子。你可以改写景点关键词，或点击左侧历史回答中的引用编号回看先前资料。'}
+                你可以尝试其他关键词，或点击历史回答中的引用编号回看先前资料。
               </p>
             </div>
           )

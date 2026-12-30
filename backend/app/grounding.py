@@ -1,4 +1,4 @@
-"""V2 online answers: check evidence locally, review each statement, then compose fluent prose."""
+"""Online answers: check evidence locally, review each statement, then compose fluent prose."""
 import asyncio
 from dataclasses import dataclass
 import json
@@ -674,7 +674,6 @@ def build_compose_inputs(accepted, by_ref, missing, data, ctx):
     for key in ("current_date", "tomorrow", "snapshot"):
         allowed_numbers |= _date_numbers(ctx[key])
     compose_payload = {
-        "profile": data.get("profile", "v2"),
         "original": data["original"],
         **({"resolved_query": data["resolved_query"]} if data.get("resolved_query") else {}),
         **({"hard": data["hard"]} if data.get("hard") else {}),

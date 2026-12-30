@@ -7,12 +7,13 @@ import type { AgentSseEvent, HealthInfo } from '../types/search';
 const READY_HEALTH: HealthInfo = {
   status: 'ok',
   ready: true,
-  city: '北京',
+  city: '多垂类',
+  verticals: ['美食', '旅游', '美妆', '育儿'],
   snapshot: '2026-09-03',
   provider: 'offline',
-  model: 'local-rules-v1',
+  model: 'local-rules',
   mode: 'dual',
-  counts: { community: 31, curated: 6 },
+  counts: { community: 4251, curated: 1052 },
   message: '',
 };
 
@@ -59,19 +60,19 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('Beijing Roam Desktop UI', () => {
-  it('keeps the initial page neutral, then uses V2 before and after the first SSE event', async () => {
+describe('Agentic Search Desktop UI', () => {
+  it('shows unified 生活漫游 branding before and after health check and first SSE event', async () => {
     const ctrl = makeControlledSseResponse();
     let resolveHealth!: (response: Response) => void;
     const pending = new Promise<Response>(resolve => { resolveHealth = resolve; });
     vi.stubGlobal('fetch', vi.fn((url: string) => url.startsWith('/api/health') ? pending : ctrl.response));
     render(<App />);
-    expect(document.title).not.toContain('北京');
-    expect(document.body).not.toHaveTextContent(/北京漫游|想在北京|八达岭直通车|离线本地模式/);
-    expect(screen.getByRole('textbox')).not.toHaveAttribute('aria-label', '输入北京出行问题');
+    expect(document.title).toBe('生活漫游 · 本地攻略问答');
+    expect(document.body).not.toHaveTextContent(/北京漫游|想在北京|离线本地模式/);
+    expect(screen.getByRole('textbox')).toHaveAttribute('aria-label', '输入生活攻略问题');
     fireEvent.change(screen.getByRole('textbox'), { target: { value: '夜奶' } });
     await act(async () => resolveHealth(Response.json({
-      ...READY_HEALTH, profile: 'v2', city: '多垂类', provider: 'live',
+      ...READY_HEALTH, provider: 'live',
     })));
     expect(await screen.findByText('在线模型模式')).toBeVisible();
     expect(screen.getByRole('textbox')).toHaveValue('夜奶');
@@ -89,14 +90,14 @@ describe('Beijing Roam Desktop UI', () => {
   it('renders split bold markers as strong text with safe clickable citations', async () => {
     const ctrl = makeControlledSseResponse();
     vi.stubGlobal('fetch', vi.fn(async (url: string) => url.startsWith('/api/health')
-      ? Response.json({ ...READY_HEALTH, profile: 'v2', city: '多垂类' }) : ctrl.response));
+      ? Response.json(READY_HEALTH) : ctrl.response));
     render(<App />);
     await screen.findByText('生活漫游');
     fireEvent.change(screen.getByRole('textbox'), { target: { value: '发车点' } });
     fireEvent.click(screen.getByRole('button', { name: '发送问题' }));
     const request_id = 'bold';
     await act(async () => {
-      ctrl.push({ event: 'start', request_id, mode: 'dual', profile: 'v2', query: '发车点',
+      ctrl.push({ event: 'start', request_id, mode: 'dual', query: '发车点',
         city: '多垂类', provider: 'live', model: 'test', snapshot: '2026-09-03' });
       ctrl.push({ event: 'sources', request_id, items: [
         { ref: 1, post_id: 'p1', title: '乘车帖', excerpt: '前门发车', published_at: null, via: [] },
@@ -126,21 +127,20 @@ describe('Beijing Roam Desktop UI', () => {
     expect(ref).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it('shows the V2 corpus, recommendation and routing diagnostics on an empty search', async () => {
+  it('shows corpus scope, recommendation and routing diagnostics on an empty search', async () => {
     const user = userEvent.setup();
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-      const profile = 'v2' as const;
       const verticals = ['美食', '旅游', '美妆', '育儿'];
       if (String(input).startsWith('/api/health')) {
-        return Response.json({ ...READY_HEALTH, profile, verticals, city: '多垂类', counts: { community: 4251, curated: 1052 } });
+        return Response.json({ ...READY_HEALTH, verticals });
       }
-      const call = { request_id: 'v2', tool: 'tag_search', call_id: 'r1-1', round: 1 };
+      const call = { request_id: 'empty-1', tool: 'tag_search', call_id: 'r1-1', round: 1 };
       return makeSseResponse([
-        { event: 'start', request_id: 'v2', profile, verticals, mode: 'dual', city: '多垂类', snapshot: '2026-09-03', query: '测试', provider: 'offline', model: 'local-rules-v2' },
+        { event: 'start', request_id: 'empty-1', verticals, mode: 'dual', city: '多垂类', snapshot: '2026-09-03', query: '测试', provider: 'offline', model: 'local-rules' },
         { event: 'tool_start', ...call, query: '测试', tag_ids: ['travel_test'], routing: { l1: ['旅游'], l3: ['景点'], confidence: 0.9 } },
         { event: 'tool_end', ...call, status: 'empty', fallback: 'l2', retrieval_mode: 'hybrid', gated_entities: ['北京野生动物园'], hits: [] },
-        { event: 'sources', request_id: 'v2', items: [] },
-        { event: 'done', request_id: 'v2', answer: '无法确认', kind: 'empty', rounds: 1, failed_calls: [], conflict: false, usage: [], citations: null },
+        { event: 'sources', request_id: 'empty-1', items: [] },
+        { event: 'done', request_id: 'empty-1', answer: '无法确认', kind: 'empty', rounds: 1, failed_calls: [], conflict: false, usage: [], citations: null },
       ]);
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -165,7 +165,7 @@ describe('Beijing Roam Desktop UI', () => {
         return new Response(JSON.stringify(READY_HEALTH), { status: 200 });
       }
       return makeSseResponse([
-        { event: 'start', request_id: 'r1', mode: 'dual', city: '北京', snapshot: '2026-09-03', query: 'edited', provider: 'offline', model: 'local-rules-v1' },
+        { event: 'start', request_id: 'r1', mode: 'dual', city: '多垂类', snapshot: '2026-09-03', query: 'edited', provider: 'offline', model: 'local-rules' },
         { event: 'sources', request_id: 'r1', items: [] },
         { event: 'answer_delta', request_id: 'r1', text: '测试回复' },
         { event: 'done', request_id: 'r1', answer: '测试回复', kind: 'answer', rounds: 1, failed_calls: [], conflict: false, usage: [], citations: null },
@@ -178,27 +178,25 @@ describe('Beijing Roam Desktop UI', () => {
 
     await waitFor(() => expect(screen.getByText(/快照 2026-09-03/)).toBeInTheDocument());
 
-    await user.click(screen.getByRole('button', { name: '地坛到五道营怎么走？' }));
-    const textarea = screen.getByRole('textbox', { name: '输入北京出行问题' }) as HTMLTextAreaElement;
-    expect(textarea.value).toBe('地坛公园到五道营胡同怎么走？坐地铁在哪个出口下车？');
+    await user.click(screen.getByRole('button', { name: '免烤箱芝士蛋糕' }));
+    const textarea = screen.getByRole('textbox', { name: '输入生活攻略问题' }) as HTMLTextAreaElement;
+    expect(textarea.value).toBe('不用烤箱怎么做芝士蛋糕？');
     // Only /api/health was called — clicking recommendation must not call /api/search.
     expect(fetchMock.mock.calls.filter((c) => String(c[0]).startsWith('/api/search'))).toHaveLength(0);
 
     // Clicking another recommendation while draft is non-empty asks to replace or keep.
-    await user.click(screen.getByRole('button', { name: '八达岭直通车' }));
+    await user.click(screen.getByRole('button', { name: '八达岭交通' }));
     expect(screen.getByText(/输入框已有草稿/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '保留原文' }));
-    expect(textarea.value).toBe('地坛公园到五道营胡同怎么走？坐地铁在哪个出口下车？');
+    expect(textarea.value).toBe('不用烤箱怎么做芝士蛋糕？');
 
     // Edit text and submit
-    await user.type(textarea, ' 下午去');
+    await user.type(textarea, ' 减糖版');
     await user.click(screen.getByRole('button', { name: '发送问题' }));
 
     await waitFor(() => {
       const log = screen.getByRole('log', { name: '问答记录' });
-      expect(
-        within(log).getByText('地坛公园到五道营胡同怎么走？坐地铁在哪个出口下车？ 下午去'),
-      ).toBeInTheDocument();
+      expect(within(log).getByText('不用烤箱怎么做芝士蛋糕？ 减糖版')).toBeInTheDocument();
     });
   });
 
@@ -213,7 +211,7 @@ describe('Beijing Roam Desktop UI', () => {
 
     render(<App />);
     await waitFor(() => expect(screen.getByText(/快照 2026-09-03/)).toBeInTheDocument());
-    const textarea = screen.getByRole('textbox', { name: '输入北京出行问题' });
+    const textarea = screen.getByRole('textbox', { name: '输入生活攻略问题' });
 
     // Blank input pressing Enter does not send
     fireEvent.change(textarea, { target: { value: '   ' } });
@@ -309,7 +307,7 @@ describe('Beijing Roam Desktop UI', () => {
     const user = userEvent.setup();
     const { container } = render(<App />);
 
-    const homeInput = await screen.findByRole('textbox', { name: '输入北京出行问题' });
+    const homeInput = await screen.findByRole('textbox', { name: '输入生活攻略问题' });
     await user.type(homeInput, '地坛路线');
     await user.click(screen.getByRole('button', { name: '发送问题' }));
 
@@ -378,7 +376,7 @@ describe('Beijing Roam Desktop UI', () => {
     const user = userEvent.setup();
     render(<App />);
 
-    await user.type(await screen.findByRole('textbox', { name: '输入北京出行问题' }), '八达岭直通车');
+    await user.type(await screen.findByRole('textbox', { name: '输入生活攻略问题' }), '八达岭直通车');
     await user.click(screen.getByRole('button', { name: '发送问题' }));
 
     await act(async () => {
@@ -445,7 +443,7 @@ describe('Beijing Roam Desktop UI', () => {
     const user = userEvent.setup();
     render(<App />);
 
-    await user.type(await screen.findByRole('textbox', { name: '输入北京出行问题' }), '地坛公园');
+    await user.type(await screen.findByRole('textbox', { name: '输入生活攻略问题' }), '地坛公园');
     await user.click(screen.getByRole('button', { name: '发送问题' }));
 
     await waitFor(() => expect(screen.getByText(/发送失败：本地精选库未就绪/)).toBeInTheDocument());
@@ -463,10 +461,10 @@ describe('Beijing Roam Desktop UI', () => {
     ].join('\n');
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       if (String(input).startsWith('/api/health')) {
-        return Response.json({ ...READY_HEALTH, profile: 'v2', city: '多垂类' });
+        return Response.json(READY_HEALTH);
       }
       return makeSseResponse([
-        { event: 'start', request_id: 'list-1', profile: 'v2', mode: 'dual', city: '多垂类', snapshot: '2026-09-03', query: '口红', provider: 'live', model: 'deepseek-flash' },
+        { event: 'start', request_id: 'list-1', mode: 'dual', city: '多垂类', snapshot: '2026-09-03', query: '口红', provider: 'live', model: 'deepseek-flash' },
         { event: 'sources', request_id: 'list-1', items: [{ ref: 1, post_id: 'p1', title: '口红攻略', excerpt: '灰调玫瑰豆沙粉', published_at: '2026-05-01', via: [] }] },
         { event: 'answer_delta', request_id: 'list-1', text: answer },
         { event: 'done', request_id: 'list-1', answer, kind: 'answer', rounds: 1, failed_calls: [], conflict: false, usage: [], citations: { valid: [1], invalid: [], missing: false, warning: false } },
@@ -502,8 +500,6 @@ describe('Beijing Roam Desktop UI', () => {
         if (String(input).startsWith('/api/health')) {
           return Response.json({
             ...READY_HEALTH,
-            profile: 'v2',
-            city: '多垂类',
             provider: 'live',
             model: 'deepseek-flash',
           });
@@ -523,7 +519,6 @@ describe('Beijing Roam Desktop UI', () => {
       ctrl.push({
         event: 'start',
         request_id,
-        profile: 'v2',
         mode: 'dual',
         city: '多垂类',
         snapshot: '2026-09-03',

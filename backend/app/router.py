@@ -9,7 +9,7 @@ import numpy as np
 
 from .embeddings import normalize
 from .store import save
-from backend.scripts.build_corpus_v2 import CFG
+from backend.scripts.build_corpus import CFG
 
 
 def softmax(logits):

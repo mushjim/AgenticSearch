@@ -17,10 +17,10 @@ from backend.app.hybrid import extract_salient_entities, parse_salient_entities
 from backend.app.llm import DeepSeek, ModelError, validated
 from backend.app.retrieval import COMMUNITY, TAG, Retriever
 from backend.app.router import train_router
-from backend.app.schemas import Check, CORPUS_V2, Search
-from backend.app.store import Corpus, V2_FILES, load_v2_bundle, save
+from backend.app.schemas import CORPUS_DIR, Check, Search
+from backend.app.store import Corpus, INDEX_FILES, load_bundle, save
 from backend.app.taxonomy_builder import build_taxonomy, curate_offline, polish, review_pool
-from backend.scripts.build_corpus_v2 import CFG, FIELDS, RAW, build, prepare, sha
+from backend.scripts.build_corpus import CFG, FIELDS, RAW, build, prepare, sha
 
 T15 = "北京野生动物园门票怎么预约，开车去方便吗？"
 TOPICS = {
@@ -50,22 +50,22 @@ def fixture(folder):
     np.save(folder/"centroids.npy", centers)
     save(folder/"tag_pool.jsonl", pool, lines=True)
     train_router(folder, posts, x, primary, tree)
-    files = [*V2_FILES, "community_pool.jsonl", "candidates.jsonl", "vertical_stats.csv"]
+    files = [*INDEX_FILES, "community_pool.jsonl", "candidates.jsonl", "vertical_stats.csv"]
     save(folder/"manifest.json", dict(profile="v2", source={"snapshot": CFG["snapshot"]}, city="多垂类",
                                      verticals=CFG["verticals"], taxonomy={k: len(tree[k]) for k in ("l1", "l2", "l3")},
                                      outputs_sha256={k: sha(folder/k) for k in files}))
     return posts, x, tree, centers, primary, pool
 
 
-class V2PipelineTests(unittest.TestCase):
+class PipelineTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         tmp = tempfile.TemporaryDirectory()
         cls.addClassCleanup(tmp.cleanup)
         cls.folder = Path(tmp.name)
         cls.posts, cls.x, cls.tree, cls.centers, cls.primary, cls.pool = fixture(cls.folder)
-        cls.corpus = Corpus(cls.folder, profile="v2")
-        cls.bundle = load_v2_bundle(cls.folder)
+        cls.corpus = Corpus(cls.folder)
+        cls.bundle = load_bundle(cls.folder)
         cls.router = cls.bundle["router"]
         cls.searcher = Retriever(cls.corpus, **cls.bundle)
 
@@ -93,7 +93,7 @@ class V2PipelineTests(unittest.TestCase):
             self.assertEqual(sum(r["raw"] for r in meta["flow"].values()), 6167)
             self.assertEqual({k: r["clean"] for k, r in meta["flow"].items()},
                              {"food": 1439, "travel": 1063, "beauty": 957, "parenting": 792})
-            corpus = Corpus(directory, profile="v2")
+            corpus = Corpus(directory)
             self.assertEqual((len(corpus.posts), len(corpus.candidates)), (4251, 1277))
             self.assertEqual(len({p["post_id"] for p in corpus.candidates}), 1277)
 
@@ -148,10 +148,10 @@ class V2PipelineTests(unittest.TestCase):
         explicit = self.router.prepare(req.query, [self.primary[0]])
         self.assertEqual(explicit.tag_ids, [self.primary[0]])
 
-    @unittest.skipUnless((CORPUS_V2/"router_v2.npz").exists() and (MODEL_DIR/"onnx/model.onnx").exists(),
-                         "需要本地 BGE 和 V2 索引，测试不会下载模型")
+    @unittest.skipUnless((CORPUS_DIR/"router_v2.npz").exists() and (MODEL_DIR/"onnx/model.onnx").exists(),
+                         "需要本地 BGE 和语料索引，测试不会下载模型")
     def test_real_route_relevance(self):
-        router = load_v2_bundle()["router"]
+        router = load_bundle()["router"]
         for query in ("八达岭长城直通车发车地点", "去八达岭怎么坐高铁", "带父母去八达岭长城 直通车乘车点",
                       "北京北站 高铁 八达岭长城 少走路 无台阶 带父母", "八达岭直通车从哪里发车"):
             with self.subTest(query=query):
@@ -197,7 +197,7 @@ class V2PipelineTests(unittest.TestCase):
                 (folder/path.name).write_bytes(path.read_bytes())
             (folder/"embedding_ids.json").write_text("[]")
             with self.assertRaises(ValueError):
-                load_v2_bundle(folder)
+                load_bundle(folder)
 
     def test_entity_decomposition_units_and_strong_gating(self):
         gz_body = "广州又一个清新新公园 知识城的枫下湿地公园 免费露营 黄埔"
@@ -237,11 +237,11 @@ class V2PipelineTests(unittest.TestCase):
         self.assertTrue(chanel[0].matches("香奈儿是我的人生粉底液 持妆粉底液"))
         self.assertFalse(chanel[0].matches("香奈儿丝绒69口红试色 涂抹丝滑"))
 
-    @unittest.skipUnless((CORPUS_V2/"router_v2.npz").exists() and (MODEL_DIR/"onnx/model.onnx").exists(),
-                         "需要本地 BGE 和 V2 索引，测试不会下载模型")
+    @unittest.skipUnless((CORPUS_DIR/"router_v2.npz").exists() and (MODEL_DIR/"onnx/model.onnx").exists(),
+                         "需要本地 BGE 和语料索引，测试不会下载模型")
     def test_real_entity_gating_and_targets(self):
-        corpus = Corpus(profile="v2")
-        retriever = Retriever(corpus, **load_v2_bundle(corpus=corpus))
+        corpus = Corpus()
+        retriever = Retriever(corpus, **load_bundle(corpus=corpus))
         def recs(q):
             req = retriever.router.prepare(q)
             out = set()
@@ -260,29 +260,28 @@ class V2PipelineTests(unittest.TestCase):
                 self.assertEqual(recs(neg), set())
 
     def test_health_and_stream(self):
-        with patch("backend.app.store.CORPUS_V2", self.folder):
-            state = load_runtime_state(False, "v2")
+        with patch("backend.app.store.CORPUS_DIR", self.folder):
+            state = load_runtime_state(False)
         app = create_app(state_loader=lambda: state)
 
         async def check():
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
                 health = (await client.get("/api/health")).json()
                 self.assertTrue(health["ready"])
-                self.assertEqual(health["profile"], "v2")
                 self.assertEqual(health["taxonomy"]["l1"], 4)
                 for q in ["地坛公园", T15]:
                     response = await client.post("/api/search", json={"query": q})
                     frames = [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: ")]
-                    self.assertEqual(frames[0]["profile"], "v2")
+                    self.assertEqual(frames[0]["verticals"], ["美食", "旅游", "美妆", "育儿"])
                     self.assertTrue(next(e["routing"]["l1"] for e in frames if e["event"] == "tool_start"))
                     self.assertEqual(next(e["retrieval_mode"] for e in frames if e["event"] == "tool_end"), "hybrid")
                     self.assertEqual(frames[-1]["kind"], "empty" if q == T15 else "answer")
         asyncio.run(check())
 
     def test_live_check_payload_variants(self):
-        def check(value, profile="v2"):
+        def check(value):
             client = SimpleNamespace(structured=AsyncMock(return_value=value))
-            return asyncio.run(validated(client, "check", {"profile": profile}, Check,
+            return asyncio.run(validated(client, "check", {}, Check,
                                          context={"leaves": {}}))
 
         follow = dict(action="follow_up", covered=[], gap="缺少停车依据",
@@ -296,9 +295,6 @@ class V2PipelineTests(unittest.TestCase):
                         dict(answer, unexpected=True), dict(answer, answer=123)):
             with self.assertRaises(ModelError):
                 check(invalid)
-        for value in (answer, follow):
-            with self.assertRaises(ModelError):
-                check(value, "v1")
 
     def test_live_protocol_and_cached_review(self):
         calls = []

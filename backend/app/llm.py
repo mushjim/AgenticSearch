@@ -12,6 +12,7 @@ import weakref
 
 import httpx
 from dotenv import dotenv_values
+from pydantic import ValidationError
 
 from . import prompts
 from .latency import LatencyFlags, conservative_prompt_tokens
@@ -144,13 +145,16 @@ class DeepSeek:
             await self._client.aclose()
 
     async def _request(self, stage, prompt, data, stream):
-        v2 = data.get("profile") == "v2" or stage in ("cluster_name", "review_v2")
         if stage in ("judge_v2", "review_blind_v2", "arbitrate_v2", "benchmark_audit_v2"):
             system_msg = prompt
         else:
-            common = prompts.COMMON_V2 if v2 else prompts.COMMON
-            system_msg = common + prompt
-        max_tokens = 4096 if stage == "cluster_name" else 2000
+            system_msg = prompts.COMMON_V2 + prompt
+        if stage == "cluster_name":
+            max_tokens = 4096
+        elif stage == "facts_v2":
+            max_tokens = 3000
+        else:
+            max_tokens = 2000
         raw_temp = self._stage_temperatures.get(stage, 0)
         temperature = 0 if float(raw_temp) == 0.0 else float(raw_temp)
         user_msg = json.dumps(sanitize(data), ensure_ascii=False)
@@ -237,10 +241,14 @@ class DeepSeek:
                     if not stream:
                         row = json.loads(await response.aread())
                         self._usage(record, row)
-                        value = row["choices"][0]["message"]["content"]
+                        choice = row["choices"][0]
+                        finish_reason = choice.get("finish_reason")
+                        value = choice["message"]["content"]
                         if not isinstance(value, str):
                             record["error_reason"] = "non_text_response"
                             raise ModelError("非文本响应。", True)
+                        if finish_reason == "length":
+                            record["finish_reason"] = "length"
                         yield value
                         return
                     async for line in response.aiter_lines():
@@ -333,29 +341,28 @@ class DeepSeek:
                 record.pop("reserved_output_tokens", None)
 
     async def structured(self, stage, data):
-        v2 = data.get("profile") == "v2"
-        single_q = v2 and data.get("max_queries_per_round") == 1
+        single_q = data.get("max_queries_per_round") == 1
         prompt = {
-            "review": prompts.REVIEW,
             "cluster_name": prompts.CLUSTER_NAME,
             "review_v2": prompts.REVIEW_V2,
-            "plan": (prompts.PLAN_V2_SINGLE_QUERY if single_q else prompts.PLAN_V2) if v2 else prompts.PLAN,
-            "check": (prompts.CHECK_V2_SINGLE_QUERY if single_q else prompts.CHECK_V2) if v2 else prompts.CHECK,
+            "plan": prompts.PLAN_V2_SINGLE_QUERY if single_q else prompts.PLAN_V2,
+            "check": prompts.CHECK_V2_SINGLE_QUERY if single_q else prompts.CHECK_V2,
             "facts_v2": prompts.ANSWER_V2,
             "verify_v2": prompts.VERIFY_V2,
             "compose_v2": prompts.COMPOSE_V2,
             "compose_continuation_v2": prompts.COMPOSE_CONTINUATION_V2,
-            "judge": prompts.JUDGE,
             "judge_v2": prompts.JUDGE_V2,
             "review_blind_v2": prompts.REVIEW_BLIND_V2,
             "arbitrate_v2": prompts.ARBITRATE_V2,
             "benchmark_audit_v2": prompts.BENCHMARK_AUDIT_V2,
         }[stage]
         value = "".join([v async for v in self._request(stage, prompt, data, False)])
-        return json.loads(value)
-
-    def answer(self, data):
-        return self._request("answer", prompts.ANSWER, data, True)
+        try:
+            return json.loads(value)
+        except json.JSONDecodeError as exc:
+            raise ValueError(
+                f"返回 JSON 语法不完整或因长度截断无法解析（{exc.msg}），请精简条目与引文并输出完整合法 JSON"
+            ) from None
 
 
 def _check_v2_payload(value):
@@ -373,6 +380,57 @@ def _check_v2_payload(value):
     return payload
 
 
+def _facts_v2_payload(value):
+    """Normalize minor structural slips in facts_v2 without weakening grounding checks."""
+    if not isinstance(value, dict) or not isinstance(value.get("facts"), list):
+        return value
+    raw_facts = value["facts"]
+    cleaned_facts = []
+    for item in raw_facts:
+        if not isinstance(item, dict):
+            continue
+        text = item.get("text")
+        ref = item.get("ref")
+        quotes = item.get("quotes")
+        if isinstance(ref, str) and ref.strip().isdigit():
+            ref = int(ref.strip())
+        if isinstance(quotes, str):
+            quotes = [quotes]
+        if not isinstance(text, str) or not text.strip():
+            continue
+        if not isinstance(ref, int) or isinstance(ref, bool) or ref < 1:
+            continue
+        if not isinstance(quotes, list):
+            continue
+        cleaned_quotes = [q.strip()[:500] for q in quotes if isinstance(q, str) and q.strip()][:5]
+        if not cleaned_quotes:
+            continue
+        cleaned_facts.append({"text": text.strip()[:500], "ref": ref, "quotes": cleaned_quotes})
+    if raw_facts and not cleaned_facts:
+        return value
+
+    raw_missing = value.get("missing")
+    if isinstance(raw_missing, str):
+        cleaned_missing = [raw_missing.strip()[:500]] if raw_missing.strip() else []
+    elif isinstance(raw_missing, list):
+        cleaned_missing = [m.strip()[:500] for m in raw_missing if isinstance(m, str) and m.strip()][:12]
+    else:
+        cleaned_missing = []
+    return {"facts": cleaned_facts[:20], "missing": cleaned_missing}
+
+
+def _format_validation_error(exc: Exception) -> str:
+    if isinstance(exc, ValidationError):
+        parts = []
+        for err in exc.errors()[:5]:
+            loc = ".".join(str(p) for p in err.get("loc") or ())
+            msg = err.get("msg", "")
+            parts.append(f"{loc}: {msg}" if loc else msg)
+        detail = "；".join(parts)
+        return " ".join(detail.split())[:320]
+    return " ".join(str(exc).split())[:320]
+
+
 async def validated(client, stage, data, schema, *, context=None, cancelled=None,
                     max_attempts=2, speculative=False, allow_network_retry=True, records_out=None):
     for attempt in range(max_attempts):
@@ -387,8 +445,10 @@ async def validated(client, stage, data, schema, *, context=None, cancelled=None
         })
         try:
             value = await client.structured(stage, data)
-            if stage == "check" and data.get("profile") == "v2":
+            if stage == "check":
                 value = _check_v2_payload(value)
+            elif stage == "facts_v2":
+                value = _facts_v2_payload(value)
             validation_context = (
                 dict(context, retrying=bool(attempt or context.get("retrying")))
                 if context and stage == "facts_v2"
@@ -405,13 +465,13 @@ async def validated(client, stage, data, schema, *, context=None, cancelled=None
                         and data["snapshot"] not in data["original"]
                         and any(data["snapshot"] in q.query for q in result.queries)):
                     raise ValueError("实时查询不得添加快照日期，请删除该日期")
-            if data.get("profile") == "v2" and stage == "plan" and result.action == "outside":
+            if stage == "plan" and result.action == "outside":
                 raise ValueError("多垂类检索不限城市，请用 search 或 clarify")
-            if stage in ("review", "review_v2"):
+            if stage == "review_v2":
                 result.verify(data["text"])
             return result
         except (ValueError, TypeError) as exc:
-            detail = " ".join(str(exc).split())[:220]
+            detail = _format_validation_error(exc)
             if attempt_records:
                 attempt_records[-1]["validation_error"] = detail
             if attempt + 1 >= max_attempts:

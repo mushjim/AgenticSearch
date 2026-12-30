@@ -146,7 +146,6 @@ export function useSearchStream(): UseSearchStreamResult {
 
       dispatch({
         type: 'START_TURN',
-        profile: health ? health.profile ?? 'v1' : undefined,
         turnId,
         query: trimmed,
         contextSnapshot: contextToSend ?? null,

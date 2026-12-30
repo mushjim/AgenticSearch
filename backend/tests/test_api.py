@@ -1,4 +1,4 @@
-"""Part 3 backend API, SSE streaming, cancellation, and multi-turn context tests."""
+"""Backend API, SSE streaming, cancellation, and multi-turn context tests."""
 import asyncio
 import json
 from pathlib import Path
@@ -13,10 +13,9 @@ from backend.app.api import RuntimeState, create_app, load_runtime_state
 from backend.app.llm import ModelError
 from backend.app.offline import Offline
 from backend.app.retrieval import Retriever
-from backend.app.schemas import ROOT
-from backend.app.store import Corpus, curate, load_pool
-
-CASES = json.loads((ROOT / "config/dev_cases.json").read_text("utf-8"))
+from backend.app.schemas import CORPUS_DIR
+from backend.app.store import Corpus, load_bundle
+from backend.tests.test_pipeline import T15, fixture
 
 
 def parse_sse_text(raw: str) -> list[dict]:
@@ -42,16 +41,14 @@ def parse_sse_text(raw: str) -> list[dict]:
 class ApiAndMultiTurnTests(unittest.IsolatedAsyncioTestCase):
     @classmethod
     def setUpClass(cls):
-        cls.corpus = Corpus()
-        cls.folder = tempfile.TemporaryDirectory()
-        cls.stub = patch("backend.app.store.RUNS", Path(cls.folder.name))
-        cls.stub.start()
-        cls.addClassCleanup(cls.folder.cleanup)
-        cls.addClassCleanup(cls.stub.stop)
-        client = Offline()
-        asyncio.run(curate(cls.corpus, client))
-        cls.labels = load_pool(cls.corpus, client)
-        cls.retriever = Retriever(cls.corpus, cls.labels)
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.tmp.cleanup)
+        cls.folder = Path(cls.tmp.name)
+        fixture(cls.folder)
+        cls.corpus = Corpus(cls.folder)
+        cls.bundle = load_bundle(cls.folder)
+        cls.labels = cls.bundle["labels"]
+        cls.retriever = Retriever(cls.corpus, **cls.bundle)
 
     def _ready_state(self, *, client_factory=Offline, retriever=None) -> RuntimeState:
         return RuntimeState(
@@ -60,7 +57,7 @@ class ApiAndMultiTurnTests(unittest.IsolatedAsyncioTestCase):
             city=self.corpus.city,
             snapshot=self.corpus.snapshot,
             provider="offline",
-            model="local-rules-v1",
+            model="local-rules",
             mode="dual",
             counts={"community": len(self.corpus.posts), "curated": len(self.labels)},
             message="",
@@ -83,10 +80,11 @@ class ApiAndMultiTurnTests(unittest.IsolatedAsyncioTestCase):
         body = resp.json()
         self.assertTrue(body["ready"])
         self.assertEqual(body["status"], "ok")
-        self.assertEqual(body["city"], "北京")
+        self.assertEqual(body["city"], "多垂类")
+        self.assertEqual(body["verticals"], ["美食", "旅游", "美妆", "育儿"])
         self.assertEqual(body["snapshot"], "2026-09-03")
         self.assertEqual(body["provider"], "offline")
-        self.assertEqual(body["counts"], {"community": 31, "curated": 6})
+        self.assertEqual(body["counts"], {"community": len(self.corpus.posts), "curated": len(self.labels)})
         self.assertNotIn("api_key", str(body).lower())
 
         calls = {"n": 0}
@@ -97,13 +95,13 @@ class ApiAndMultiTurnTests(unittest.IsolatedAsyncioTestCase):
                 return RuntimeState(
                     ready=False,
                     status="index_not_ready",
-                    city="北京",
+                    city="多垂类",
                     snapshot="2026-09-03",
                     provider="offline",
-                    model="local-rules-v1",
+                    model="local-rules",
                     mode="dual",
                     counts=None,
-                    message="尚未建立匹配的精选库。",
+                    message="索引尚未就绪。",
                 )
             return self._ready_state()
 
@@ -117,7 +115,7 @@ class ApiAndMultiTurnTests(unittest.IsolatedAsyncioTestCase):
             second = await client.get("/api/health?recheck=1")
             self.assertEqual(second.status_code, 200)
             self.assertTrue(second.json()["ready"])
-            self.assertEqual(second.json()["counts"]["curated"], 6)
+            self.assertEqual(second.json()["counts"]["curated"], len(self.labels))
 
     async def test_pre_stream_validation_and_unready_503(self):
         app = create_app(state_loader=lambda: self._ready_state())
@@ -163,13 +161,13 @@ class ApiAndMultiTurnTests(unittest.IsolatedAsyncioTestCase):
         unready_state = RuntimeState(
             ready=False,
             status="index_not_ready",
-            city="北京",
+            city="多垂类",
             snapshot="2026-09-03",
             provider="offline",
-            model="local-rules-v1",
+            model="local-rules",
             mode="dual",
             counts=None,
-            message="本地精选库未就绪。",
+            message="本地检索索引未就绪。",
         )
         unready_app = create_app(state_loader=lambda: unready_state)
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=unready_app), base_url="http://test") as client:
@@ -177,152 +175,73 @@ class ApiAndMultiTurnTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(resp.status_code, 503)
             self.assertIn("未就绪", resp.json()["detail"])
 
-    async def test_dev_cases_sse_stream(self):
+    async def test_sse_stream_answer_empty_and_context_followup(self):
         app = create_app(state_loader=lambda: self._ready_state())
 
-        # dev01: 1 round, 4 tool calls, 3 sources, valid citation [1]
-        resp1, ev1 = await self._post_sse(app, {"query": CASES[0]["query"]})
+        resp1, ev1 = await self._post_sse(app, {"query": "地坛公园"})
         self.assertEqual(resp1.status_code, 200)
         self.assertIn("text/event-stream", resp1.headers["content-type"])
         self.assertEqual(ev1[0]["event"], "start")
         self.assertEqual(ev1[-1]["event"], "done")
         self.assertEqual(ev1[-1]["rounds"], 1)
         self.assertEqual(ev1[-1]["kind"], "answer")
-        self.assertEqual(sum(e["event"] == "tool_start" for e in ev1), 4)
-        sources1 = next(e["items"] for e in ev1 if e["event"] == "sources")
-        self.assertEqual(len(sources1), 3)
-        self.assertEqual(ev1[-1]["citations"]["valid"], [1])
-        self.assertIn("D口", ev1[-1]["answer"])
+        self.assertTrue(len(ev1[-1]["citations"]["valid"]) >= 1)
         self.assertEqual(ev1[-1]["answer"], "".join(e["text"] for e in ev1 if e["event"] == "answer_delta"))
 
-        # dev02: 2 rounds, follow_up, cannot guarantee 3km/no steps
-        resp2, ev2 = await self._post_sse(app, {"query": CASES[1]["query"]})
-        self.assertEqual(resp2.status_code, 200)
-        self.assertEqual(ev2[-1]["rounds"], 2)
-        self.assertEqual(sum(e["event"] == "follow_up" for e in ev2), 1)
-        self.assertIn("不能保证", ev2[-1]["answer"])
-
-        # dev03: 0 rounds clarify
-        resp3, ev3 = await self._post_sse(app, {"query": CASES[2]["query"]})
-        self.assertEqual(resp3.status_code, 200)
-        self.assertEqual(ev3[-1]["rounds"], 0)
-        self.assertEqual(ev3[-1]["kind"], "clarify")
-        self.assertEqual(sum(e["event"] == "tool_start" for e in ev3), 0)
-
-        # outside and empty
-        _, ev_out = await self._post_sse(app, {"query": "去成都看熊猫怎么坐地铁？"})
-        self.assertEqual(ev_out[-1]["kind"], "outside")
-        self.assertEqual(ev_out[-1]["rounds"], 0)
-
-        _, ev_empty = await self._post_sse(app, {"query": "量子纠缠相干态"})
+        # Out-of-corpus salient entity triggers empty result
+        _, ev_empty = await self._post_sse(app, {"query": T15})
         self.assertEqual(ev_empty[-1]["kind"], "empty")
         self.assertEqual(next(e["items"] for e in ev_empty if e["event"] == "sources"), [])
 
-    async def test_multi_turn_context_and_clarification_resolution(self):
-        app = create_app(state_loader=lambda: self._ready_state())
-
-        # 1. Badaling direct bus -> follow-up high-speed rail -> solo override
-        _, ev_bus = await self._post_sse(app, {"query": "带父母去八达岭，直通车从哪里出发？"})
-        self.assertEqual(ev_bus[-1]["kind"], "answer")
-        self.assertIn("八达岭", ev_bus[-1]["answer"])
-
-        _, ev_hsr = await self._post_sse(
+        # Multi-turn deictic follow-up resolves previous question
+        _, ev_follow = await self._post_sse(
             app,
             {
-                "query": "那坐高铁呢？",
+                "query": "那怎么去？",
                 "context": {
-                    "recent": [
-                        {
-                            "question": "带父母去八达岭，直通车从哪里出发？",
-                            "summary": "目的地为八达岭，同行人为父母，上一问讨论直通车。",
-                        }
-                    ],
+                    "recent": [{"question": "地坛公园好玩吗？", "summary": "讨论地坛公园攻略"}],
                     "pending_clarification": None,
                 },
             },
         )
-        plan_hsr = next(e for e in ev_hsr if e["event"] == "plan")
-        self.assertEqual(plan_hsr["action"], "search")
-        self.assertIn("八达岭", plan_hsr["resolved_query"])
-        self.assertIn("父母", plan_hsr["soft"])
-        self.assertEqual(ev_hsr[-1]["kind"], "answer")
-        self.assertIn("高铁", ev_hsr[-1]["answer"])
+        plan_ev = next(e for e in ev_follow if e["event"] == "plan")
+        self.assertEqual(plan_ev["action"], "search")
+        self.assertIn("地坛公园", plan_ev["resolved_query"])
 
-        _, ev_solo = await self._post_sse(
+        # Pending clarification carries over original question
+        _, ev_clarify = await self._post_sse(
             app,
             {
-                "query": "这次我一个人去",
-                "context": {
-                    "recent": [
-                        {
-                            "question": "带父母去八达岭，直通车从哪里出发？",
-                            "summary": "目的地为八达岭，同行人为父母。",
-                        },
-                        {
-                            "question": "那坐高铁呢？",
-                            "summary": "补全问题：带父母 八达岭 那坐高铁呢？",
-                        },
-                    ],
-                    "pending_clarification": None,
-                },
-            },
-        )
-        plan_solo = next(e for e in ev_solo if e["event"] == "plan")
-        self.assertEqual(plan_solo["action"], "search")
-        self.assertIn("八达岭", plan_solo["resolved_query"])
-        self.assertNotIn("父母", plan_solo["soft"])
-
-        # 2. Switching destination drops unrelated old destination
-        _, ev_switch = await self._post_sse(
-            app,
-            {
-                "query": "天坛公园门票要提前约吗？",
-                "context": {
-                    "recent": [
-                        {
-                            "question": "带父母去八达岭，直通车从哪里出发？",
-                            "summary": "目的地为八达岭，同行人为父母。",
-                        }
-                    ],
-                    "pending_clarification": None,
-                },
-            },
-        )
-        plan_switch = next(e for e in ev_switch if e["event"] == "plan")
-        self.assertEqual(plan_switch["resolved_query"], "")
-        self.assertTrue(all("八达岭" not in q["query"] for q in plan_switch["queries"]))
-
-        # 3. Pending clarification follow-up (dev03 -> 地坛公园)
-        _, ev_clarify_reply = await self._post_sse(
-            app,
-            {
-                "query": "地坛公园",
+                "query": "巧克力蛋糕",
                 "context": {
                     "recent": [],
-                    "pending_clarification": "我想坐地铁去那里，怎么走？",
+                    "pending_clarification": "想做个甜品",
                 },
             },
         )
-        plan_reply = next(e for e in ev_clarify_reply if e["event"] == "plan")
-        self.assertEqual(plan_reply["action"], "search")
-        self.assertIn("地坛公园", plan_reply["resolved_query"])
-        self.assertIn("D口", ev_clarify_reply[-1]["answer"])
+        plan_clarify = next(e for e in ev_clarify if e["event"] == "plan")
+        self.assertIn("巧克力蛋糕", plan_clarify["resolved_query"])
+        self.assertEqual(ev_clarify[-1]["kind"], "answer")
 
     async def test_partial_tool_failure_stream_error_and_cancellation(self):
         # 1. Partial tool failure: tag_search fails, community_search succeeds
         class HalfBrokenRetriever:
             def __init__(self, inner):
                 self.inner = inner
+                self.router = inner.router
+                self.hybrid = inner.hybrid
 
-            def search(self, tool, request, limit, round_no, call_id):
+            def search(self, tool, request, limit, round_no, call_id, *, use_analysis_cache=True):
                 if tool == "tag_search":
                     raise RuntimeError("tag index offline")
-                return self.inner.search(tool, request, limit, round_no, call_id)
+                return self.inner.search(
+                    tool, request, limit, round_no, call_id, use_analysis_cache=use_analysis_cache
+                )
 
         half_app = create_app(
             state_loader=lambda: self._ready_state(retriever=HalfBrokenRetriever(self.retriever))
         )
-        _, ev_half = await self._post_sse(half_app, {"query": "地坛公园到五道营胡同怎么走？"})
+        _, ev_half = await self._post_sse(half_app, {"query": "地坛公园"})
         self.assertEqual(ev_half[-1]["event"], "done")
         self.assertEqual(ev_half[-1]["kind"], "answer")
         self.assertTrue(len(ev_half[-1]["failed_calls"]) > 0)
@@ -335,25 +254,29 @@ class ApiAndMultiTurnTests(unittest.IsolatedAsyncioTestCase):
                 raise ModelError("上游连接意外断开", True)
 
         broken_app = create_app(state_loader=lambda: self._ready_state(client_factory=InterruptedOffline))
-        _, ev_err = await self._post_sse(broken_app, {"query": "地坛公园怎么走？"})
+        _, ev_err = await self._post_sse(broken_app, {"query": "地坛公园"})
         self.assertEqual(ev_err[-1]["event"], "error")
         self.assertEqual(ev_err[-1]["partial"], "已输出片段一")
         self.assertTrue(ev_err[-1]["retryable"])
         self.assertFalse(any(e["event"] == "done" for e in ev_err))
 
-        # 3. Cancel event stops subsequent rounds/calls immediately
+        # 3. Cancel event stops subsequent stages immediately
         cancel = asyncio.Event()
         agent = Agent(self.corpus, self.retriever, Offline())
         seen_events = []
-        async for ev in agent.events(CASES[1]["query"], "dual", cancel_event=cancel):
+        async for ev in agent.events("地坛公园", "dual", cancel_event=cancel):
             seen_events.append(ev)
             if ev["event"] == "check":
                 cancel.set()
-        self.assertFalse(any(e["event"] == "follow_up" for e in seen_events))
         self.assertFalse(any(e["event"] == "done" for e in seen_events))
 
     def test_default_runtime_loader_is_offline(self):
-        state = load_runtime_state()
+        with patch("backend.app.store.CORPUS_DIR", self.folder):
+            state = load_runtime_state(live=False)
         self.assertTrue(state.ready)
         self.assertEqual(state.provider, "offline")
-        self.assertEqual(state.counts, {"community": 31, "curated": 6})
+        self.assertEqual(state.counts, {"community": len(self.corpus.posts), "curated": len(self.labels)})
+        if (CORPUS_DIR / "manifest.json").exists():
+            real_state = load_runtime_state(live=False)
+            self.assertTrue(real_state.ready)
+            self.assertEqual(real_state.provider, "offline")

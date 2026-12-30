@@ -1,21 +1,12 @@
 """Interfaces shared by the DeepSeek client, local checks and orchestration."""
 import json
-import os
 from pathlib import Path
 from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationInfo, model_validator
 
 ROOT = Path(__file__).resolve().parents[2]
-CORPUS = ROOT / "data/corpus"
-CORPUS_V2 = ROOT / "data/corpus_v2"
-DEFAULT_PROFILE = "v1"
-
-
-def active_profile(profile=None):
-    value = profile or os.getenv("AGENTIC_SEARCH_PROFILE", DEFAULT_PROFILE)
-    if value not in ("v1", "v2"):
-        raise ValueError("未知语料版本")
-    return value
+CORPUS_DIR = ROOT / "data/corpus_v2"
+RUNS_DIR = ROOT / "runs/v2"
 
 
 def load_taxonomy(path):
@@ -27,13 +18,7 @@ def load_taxonomy(path):
     return tree
 
 
-RUNS = ROOT / "runs/part2"
 CONFIG = json.loads((ROOT / "config/agent.json").read_text(encoding="utf-8"))
-TREE = load_taxonomy(ROOT / "config/taxonomy.json")
-LEAVES = {key: [TREE["root"], branch, label]
-          for branch, tags in TREE["branches"].items() for key, label in tags.items()}
-if len(LEAVES) != sum(map(len, TREE["branches"].values())):
-    raise ValueError("标签 ID 重复")
 
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
 QueryText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
@@ -66,7 +51,7 @@ class Labeled(Record):
 
     @model_validator(mode="after")
     def known(self, info: ValidationInfo):
-        leaves = (info.context or {}).get("leaves", LEAVES)
+        leaves = (info.context or {}).get("leaves", {})
         if not set(self.tag_ids) <= leaves.keys() or len(set(self.tag_ids)) != len(self.tag_ids):
             raise ValueError("需要不重复的叶标签 ID")
         return self
@@ -128,18 +113,6 @@ class Check(Record):
 
 
 ScenarioName = Literal["multi_constraint", "follow_up", "conflict", "insufficient", "clarify"]
-
-
-class TestCase(Record):
-    task_id: Text
-    scenario: ScenarioName
-    query: QueryText
-    hard_constraints: list[Text]
-    expected_behavior: QueryText
-    rubric_notes: QueryText
-    reference_ids: list[Text] = Field(default_factory=list)
-    allow_no_search: bool = False
-    allow_no_citation: bool = False
 
 
 class JudgeScore(Record):

@@ -71,15 +71,26 @@ class LatencyFlags:
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> "LatencyFlags":
         source = os.environ if env is None else env
-        if not _env_bool(source, "AGENTIC_V2_LATENCY_OPT", True):
+
+        def _flag(name: str, legacy: str, default: bool) -> bool:
+            if name in source and str(source.get(name, "")).strip():
+                return _env_bool(source, name, default)
+            return _env_bool(source, legacy, default)
+
+        def _num(name: str, legacy: str, default: float | None) -> float | None:
+            if name in source and str(source.get(name, "")).strip():
+                return _env_float(source, name, default)
+            return _env_float(source, legacy, default)
+
+        if not _flag("AGENTIC_LATENCY_OPT", "AGENTIC_V2_LATENCY_OPT", True):
             return cls.baseline()
-        ratio = _env_float(source, "AGENTIC_V2_MAX_COST_RATIO", 1.15) or 1.15
+        ratio = _num("AGENTIC_MAX_COST_RATIO", "AGENTIC_V2_MAX_COST_RATIO", 1.15) or 1.15
         return cls(
-            shared_http_pool=_env_bool(source, "AGENTIC_V2_SHARED_HTTP_POOL", True),
-            query_analysis_cache=_env_bool(source, "AGENTIC_V2_QUERY_ANALYSIS_CACHE", True),
-            parallel_check_facts=_env_bool(source, "AGENTIC_V2_PARALLEL_CHECK_FACTS", True),
-            parallel_verify_compose=_env_bool(source, "AGENTIC_V2_PARALLEL_VERIFY_COMPOSE", True),
-            early_first_paragraph=_env_bool(source, "AGENTIC_V2_EARLY_FIRST_PARAGRAPH", True),
+            shared_http_pool=_flag("AGENTIC_SHARED_HTTP_POOL", "AGENTIC_V2_SHARED_HTTP_POOL", True),
+            query_analysis_cache=_flag("AGENTIC_QUERY_ANALYSIS_CACHE", "AGENTIC_V2_QUERY_ANALYSIS_CACHE", True),
+            parallel_check_facts=_flag("AGENTIC_PARALLEL_CHECK_FACTS", "AGENTIC_V2_PARALLEL_CHECK_FACTS", True),
+            parallel_verify_compose=_flag("AGENTIC_PARALLEL_VERIFY_COMPOSE", "AGENTIC_V2_PARALLEL_VERIFY_COMPOSE", True),
+            early_first_paragraph=_flag("AGENTIC_EARLY_FIRST_PARAGRAPH", "AGENTIC_V2_EARLY_FIRST_PARAGRAPH", True),
             max_cost_ratio=ratio,
         )
 
@@ -322,7 +333,11 @@ class RuntimeBudgetController:
     @classmethod
     def for_model(cls, model: str, flags: LatencyFlags, env: Mapping[str, str] | None = None) -> "RuntimeBudgetController":
         source = os.environ if env is None else env
-        explicit = _env_float(source, "AGENTIC_V2_BASELINE_AVG_COST", None)
+        explicit = (
+            _env_float(source, "AGENTIC_BASELINE_AVG_COST", None)
+            if "AGENTIC_BASELINE_AVG_COST" in source and str(source.get("AGENTIC_BASELINE_AVG_COST", "")).strip()
+            else _env_float(source, "AGENTIC_V2_BASELINE_AVG_COST", None)
+        )
         baseline = explicit if explicit is not None else KNOWN_BASELINE_AVG_COST.get(model)
         return cls(baseline_avg_cost=baseline, max_ratio=flags.max_cost_ratio)
 

@@ -27,7 +27,7 @@ from backend.app.llm import DeepSeek, ModelError, validated
 from backend.app.retrieval import COMMUNITY, TAG
 from backend.app.router import RouteResult, RoutedQuery
 from backend.app.schemas import Check
-from backend.scripts.eval_latency_v2 import compare_arms, summarize_arm_runs
+from backend.scripts.eval_latency import compare_arms, summarize_arm_runs
 
 DATES = dict(current_date="2026-12-26", tomorrow="2026-12-27", snapshot="2026-09-03", realtime_requested=False)
 SRC1 = dict(
@@ -72,14 +72,15 @@ class V2LatencyOptimizationTests(unittest.IsolatedAsyncioTestCase):
         default_flags = LatencyFlags.from_env({})
         self.assertTrue(all(default_flags.as_dict().values()))
 
-        off_all = LatencyFlags.from_env({"AGENTIC_V2_LATENCY_OPT": "0"})
+        off_all = LatencyFlags.from_env({"AGENTIC_LATENCY_OPT": "0"})
         self.assertEqual(off_all, LatencyFlags.baseline())
         self.assertFalse(any(off_all.as_dict().values()))
+        self.assertEqual(LatencyFlags.from_env({"AGENTIC_V2_LATENCY_OPT": "0"}), LatencyFlags.baseline())
 
         partial = LatencyFlags.from_env({
-            "AGENTIC_V2_PARALLEL_CHECK_FACTS": "1",
-            "AGENTIC_V2_PARALLEL_VERIFY_COMPOSE": "0",
-            "AGENTIC_V2_EARLY_FIRST_PARAGRAPH": "0",
+            "AGENTIC_PARALLEL_CHECK_FACTS": "1",
+            "AGENTIC_PARALLEL_VERIFY_COMPOSE": "0",
+            "AGENTIC_EARLY_FIRST_PARAGRAPH": "0",
         })
         self.assertTrue(partial.parallel_check_facts)
         self.assertFalse(partial.parallel_verify_compose)
@@ -661,11 +662,10 @@ class V2LatencyOptimizationTests(unittest.IsolatedAsyncioTestCase):
             city="多垂类",
             snapshot=DATES["snapshot"],
             provider="offline",
-            model="local-rules-v2",
+            model="local-rules",
             mode="dual",
             counts={"community": 1, "curated": 1},
             message="",
-            profile="v2",
             latency_flags=flags,
         )
         with tempfile.TemporaryDirectory() as tmp:
@@ -1059,7 +1059,7 @@ class V2LatencyOptimizationTests(unittest.IsolatedAsyncioTestCase):
         finally:
             await client.close()
 
-        # 2. Mid-flight task cancellation reserves full max_tokens=2000.
+        # 2. Mid-flight task cancellation reserves full max_tokens=3000 for facts_v2.
         started_req = asyncio.Event()
 
         class SlowTransport(httpx.AsyncBaseTransport):
@@ -1078,7 +1078,7 @@ class V2LatencyOptimizationTests(unittest.IsolatedAsyncioTestCase):
             rec = c_cancel.usage[0]
             self.assertEqual(rec["status"], "cancelled")
             self.assertEqual(rec["billing_state"], "pending_reconciliation")
-            self.assertEqual(rec["reserved_output_tokens"], 2000)
+            self.assertEqual(rec["reserved_output_tokens"], 3000)
             self.assertGreater(rec["estimated_prompt_tokens"], 64)
         finally:
             await c_cancel.close()

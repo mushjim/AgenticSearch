@@ -8,7 +8,7 @@ import numpy as np
 from scipy.cluster.hierarchy import cut_tree, linkage
 from sklearn.metrics import silhouette_samples
 
-from backend.scripts.build_corpus_v2 import CFG
+from backend.scripts.build_corpus import CFG
 from .embeddings import normalize
 from .retrieval import jieba
 from .schemas import ROOT, Record, Text, Review

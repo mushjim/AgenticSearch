@@ -8,7 +8,7 @@ import unittest
 
 import numpy as np
 
-from backend.app.evaluation_v2.contracts import (
+from backend.app.evaluation.contracts import (
     BenchmarkManifest,
     QuestionRecord,
     RubricRecord,
@@ -16,13 +16,13 @@ from backend.app.evaluation_v2.contracts import (
     load_eval_config,
     utc_now_iso,
 )
-from backend.app.evaluation_v2.journal import RunJournal, summarize_usage_ledger
-from backend.app.evaluation_v2.runner import (
+from backend.app.evaluation.journal import RunJournal, summarize_usage_ledger
+from backend.app.evaluation.runner import (
     MockV2Transport,
     execute_single_trajectory,
     run_evaluation_batches,
 )
-from backend.app.evaluation_v2.scoring import check_tools_and_budget, evaluate_trajectory
+from backend.app.evaluation.scoring import check_tools_and_budget, evaluate_trajectory
 from backend.app.llm import DeepSeek
 from backend.app.retrieval import COMMUNITY, TAG
 from backend.app.router import RouteResult, RoutedQuery

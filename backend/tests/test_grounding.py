@@ -1,4 +1,4 @@
-"""V2 time, grounding and ranking regression cases. No live model calls."""
+"""Time, grounding and ranking regression cases. No live model calls."""
 import asyncio
 import unittest
 from types import SimpleNamespace
@@ -16,7 +16,7 @@ DATES = dict(current_date="2026-12-26", tomorrow="2026-12-27", snapshot="2026-09
 SOURCE = dict(ref=1, title="丝绒口红200/217/314", published_at="2026-08-02",
               excerpt="圆舞｜焦糖南瓜，适合黄皮深唇。现货色号：200，217，314。")
 FACT = dict(text="帖主推荐黄皮深唇考虑圆舞。", ref=1, quotes=["圆舞｜焦糖南瓜，适合黄皮深唇"])
-DATA = dict(profile="v2", original="黄皮深唇适合哪个色号？", sources=[SOURCE], time_sensitive=False, **DATES)
+DATA = dict(original="黄皮深唇适合哪个色号？", sources=[SOURCE], time_sensitive=False, **DATES)
 
 
 class VerifiedAnswers(unittest.IsolatedAsyncioTestCase):
@@ -156,3 +156,52 @@ class VerifiedAnswers(unittest.IsolatedAsyncioTestCase):
         sources = []
         merge(sources, [{"hits":[hit("weak", .3)]}, {"hits":[hit("direct", .9)]}], 1)
         self.assertEqual(sources[0]["post_id"], "direct")
+
+    async def test_facts_v2_normalization_handles_minor_schema_slips_without_weakening_grounding(self):
+        # Extra top-level keys, >5 quotes, string ref "1", and one malformed empty-quote fact
+        # should normalize cleanly instead of crashing the whole turn.
+        noisy = {
+            "facts": [
+                {
+                    "text": FACT["text"],
+                    "ref": "1",
+                    "quotes": [
+                        "圆舞｜焦糖南瓜，适合黄皮深唇",
+                        "圆舞｜焦糖南瓜",
+                        "焦糖南瓜",
+                        "适合黄皮深唇",
+                        "圆舞",
+                        "第6条超长冗余引用",
+                    ],
+                    "extra_field": "ignored",
+                },
+                {"text": "坏条目无引文", "ref": 1, "quotes": []},
+            ],
+            "missing": ["  具体色号编号  ", ""],
+            "note": "extra top-level key",
+        }
+        composed = {"answer": "黄皮深唇可以看看圆舞这支焦糖南瓜色。[1]"}
+        client = SimpleNamespace(structured=AsyncMock(side_effect=[noisy, {"supported": [1]}, composed]))
+        blocks, audit = await verified_facts(client, DATA, lambda: False)
+        self.assertTrue(audit["composed"])
+        self.assertEqual(len(audit["accepted"]), 1)
+        self.assertIn("圆舞", blocks[0])
+        self.assertEqual(audit["missing"], ["具体色号编号"])
+
+        # If ALL raw facts are malformed, normalization must NOT silently turn them into empty [].
+        all_bad = {"facts": [{"text": "", "ref": 0, "quotes": []}], "missing": []}
+        client_bad = SimpleNamespace(structured=AsyncMock(return_value=all_bad))
+        with self.assertRaises(ModelError):
+            await verified_facts(client_bad, DATA, lambda: False)
+        self.assertEqual(client_bad.structured.await_count, 2)
+
+    def test_realtime_notice_and_attribute_stopwords(self):
+        from backend.app.freshness import realtime_notice
+        from backend.app.hybrid import extract_salient_entities
+
+        msg = realtime_notice(dict(DATES, realtime_requested=True))
+        self.assertIn("今天是 2026-12-26", msg)
+        self.assertIn("2026-09-03", msg)
+        self.assertNotIn("余票", msg)
+        self.assertNotIn("克重", extract_salient_entities("减脂烩饭牛肋条和配菜克重", {}, 100))
+        self.assertNotIn("安全性", extract_salient_entities("尿布台闲置与安全性争议", {}, 100))

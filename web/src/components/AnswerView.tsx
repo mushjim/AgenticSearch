@@ -190,19 +190,13 @@ export function AnswerView({
 
       {turn.status === 'done' && turn.kind === 'clarify' && (
         <div className="answer-notice answer-notice--info">
-          <span>{turn.profile === 'v2' ? '请在下方补充具体需求或条件。' : '请在下方补充具体景点或条件，我会接着这条问题继续检索。'}</span>
+          <span>请在下方补充具体需求或条件。</span>
         </div>
       )}
 
       {turn.status === 'done' && turn.kind === 'empty' && (
         <div className="answer-notice answer-notice--info">
-          <span>{turn.profile === 'v2' ? '请尝试更具体的名称或调整限制条件。' : '本地快照未覆盖该条件，建议补充具体景点名、地铁站或放宽限制后重试。'}</span>
-        </div>
-      )}
-
-      {turn.status === 'done' && turn.kind === 'outside' && (
-        <div className="answer-notice answer-notice--info">
-          <span>当前知识库仅覆盖北京地区攻略，可修改问题中的城市后重新提问。</span>
+          <span>请尝试更具体的名称或调整限制条件。</span>
         </div>
       )}
 

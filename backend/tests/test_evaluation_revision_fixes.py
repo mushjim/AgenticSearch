@@ -11,13 +11,13 @@ import unittest
 import httpx
 import numpy as np
 
-from backend.app.evaluation_v2.benchmark import (
+from backend.app.evaluation.benchmark import (
     audit_benchmark_dir,
     create_synthetic_benchmark,
     freeze_benchmark_dir,
     run_benchmark_ai_audit,
 )
-from backend.app.evaluation_v2.contracts import (
+from backend.app.evaluation.contracts import (
     AdjudicationRecord,
     QuestionRecord,
     RubricRecord,
@@ -32,13 +32,13 @@ from backend.app.evaluation_v2.contracts import (
     trajectory_content_fingerprint,
     utc_now_iso,
 )
-from backend.app.evaluation_v2.journal import BudgetGuard, PerRequestBudgetHook, RunJournal
-from backend.app.evaluation_v2.metrics import check_run_completeness, mcnemar_exact_p, summarize_arm_metrics
-from backend.app.evaluation_v2.report import generate_evaluation_report
-from backend.app.evaluation_v2.review import apply_adjudications, compute_review_status, plan_ai_review, run_ai_review
-from backend.app.evaluation_v2.runner import MockV2Transport, execute_single_trajectory
-from backend.app.evaluation_v2.schedule import build_schedule
-from backend.app.evaluation_v2.scoring import compute_score_from_semantic, infer_failure_attribution
+from backend.app.evaluation.journal import BudgetGuard, PerRequestBudgetHook, RunJournal
+from backend.app.evaluation.metrics import check_run_completeness, mcnemar_exact_p, summarize_arm_metrics
+from backend.app.evaluation.report import generate_evaluation_report
+from backend.app.evaluation.review import apply_adjudications, compute_review_status, plan_ai_review, run_ai_review
+from backend.app.evaluation.runner import MockV2Transport, execute_single_trajectory
+from backend.app.evaluation.schedule import build_schedule
+from backend.app.evaluation.scoring import compute_score_from_semantic, infer_failure_attribution
 from backend.app.llm import BudgetExceededError, DeepSeek
 from backend.app.router import RouteResult, RoutedQuery
 from backend.app.store import Corpus, save

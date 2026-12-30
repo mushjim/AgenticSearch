@@ -15,7 +15,6 @@ export interface ComposerHandle {
 }
 
 interface ComposerProps {
-  multiCategory?: boolean;
   variant: 'home' | 'result';
   value: string;
   onChange: (value: string) => void;
@@ -30,7 +29,6 @@ interface ComposerProps {
 export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(
   {
     variant,
-    multiCategory = false,
     value,
     onChange,
     onSubmit,
@@ -90,7 +88,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
       return;
     }
     if (isEmpty) {
-      setValidationError(multiCategory ? '请输入具体问题，不能发送空白内容。' : '请输入具体的北京出行问题，不能发送空白内容。');
+      setValidationError('请输入具体问题，不能发送空白内容。');
       return;
     }
     if (isOverLimit) {
@@ -144,12 +142,9 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
           onKeyDown={handleKeyDown}
           placeholder={
             placeholder ||
-            (multiCategory && (variant === 'home' ? '例如，家里没有烤箱，怎么做芝士蛋糕？' : '继续追问，或补充你的限制条件…')) ||
-            (variant === 'home'
-              ? '例如：带父母从和平里北街逛到雍和宫，怎么走更省力？'
-              : '继续追问，例如：那坐高铁呢？或补充景点与限制条件...')
+            (variant === 'home' ? '例如，家里没有烤箱，怎么做芝士蛋糕？' : '继续追问，或补充你的限制条件…')
           }
-          aria-label={variant === 'home' ? (multiCategory ? '输入生活攻略问题' : '输入北京出行问题') : '输入追问内容'}
+          aria-label={variant === 'home' ? '输入生活攻略问题' : '输入追问内容'}
           aria-invalid={isOverLimit || Boolean(validationError)}
           disabled={disabled}
         />
