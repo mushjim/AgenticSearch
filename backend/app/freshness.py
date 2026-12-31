@@ -32,8 +32,8 @@ def request_dates(query, snapshot, *, as_of=None):
 def realtime_notice(ctx):
     if not ctx.get("realtime_requested"):
         return ""
-    return (f"今天是 {ctx['current_date']}，手头的本地笔记快照截至 {ctx['snapshot']}，"
-            "没法确认今天的实时价格、库存或最新安排，最新情况还请以官方当日为准。")
+    return (f"今天是 {ctx['current_date']}，本地笔记快照截至 {ctx['snapshot']}，"
+            "无法确认当日实时价格、库存或最新安排。")
 
 
 def confuses_dates(text, ctx):

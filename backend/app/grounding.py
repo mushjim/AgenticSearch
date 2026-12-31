@@ -31,6 +31,26 @@ _BAD_LEAD_START_RE = re.compile(
     r"^(?:它|这|那|该帖|该攻略|原帖|本帖|另外|此外|同时|还有|不过|但是|然后|其次|第二|第三|最后|"
     r"其中|上述|前者|后者|另一款|并且|而且|如果|若|因为|所以|[-•])"
 )
+_DEFENSIVE_REALTIME_MISSING_RE = re.compile(
+    r"官方实时|实时(?:价格|租金|库存|余票|票价|现价|状态|信息|情况|收费|政策)|"
+    r"即时(?:价格|售价|租金|库存)|当日(?:实时|库存|现价|价格|余票)|"
+    r"最新(?:政策|价格|租金|收费|营业时间|菜单|规定|情况)|官方最新"
+)
+_DEFENSIVE_BOILERPLATE_RE = re.compile(
+    r"(?:"
+    r"(?:出发前|前往前|购买前|选购时|去之前|安排前|点单前)(?:最好|建议|还请|请)?(?:再)?(?:向|找|联系)?(?:官方|门店|店家|餐厅|景区|品牌方|当地|原帖)?[^。！？\n]{0,10}(?:确认|核对|核实|查一下)"
+    r"|(?:建议|最好|还请)(?:你)?(?:直接)?(?:再)?(?:联系(?:店家|门店|官方)|向(?:官方|门店|店家|餐厅|品牌方)[^。！？\n]{0,6}(?:确认|核对)|核对(?:一下)?(?:原帖|官方|门店|最新|店铺位置|菜单)|找(?:更完整的|专门的)[^。！？\n]{0,12}(?:核对|确认)|结合(?:实车|其他|实际)[^。！？\n]{0,8}(?:确认|核对)|到店(?:或看官方菜单)?确认)"
+    r"|(?:还)?需要(?:你)?结合(?:实车|实际)[^。！？\n]{0,8}(?:确认|核对)"
+    r"|(?:具体|最新情况|实际)?(?:还)?请以[^。！？\n]{0,6}(?:官方|原帖|门店|现场)[^。！？\n]{0,8}为准"
+    r"|具体以[^。！？\n]{0,6}(?:官方|原帖|门店|现场)[^。！？\n]{0,8}为准"
+    r"|不同笔记(?:的)?反馈(?:略有|有)出入"
+    r"|(?:以上|内容)?仅供参考"
+    r"|(?:政策|价格|收费|菜单|规则|情况)可能(?:会|有)?(?:调整|变动|变化)"
+    r")"
+)
+_UNPROMPTED_MISSING_TAIL_RE = re.compile(
+    r"(?:这几篇|现有|本地)笔记(?:里)?(?:都)?(?:没有|未)(?:提到|提及|涉及|写到)"
+)
 
 _UNIT_CANON = {
     "个小时": "小时",
@@ -382,6 +402,20 @@ class ReviewIds(Record):
         return self
 
 
+def _filter_missing(raw_missing: list[str], data: dict, ctx: dict) -> list[str]:
+    q_text = f"{data.get('original', '')} {data.get('resolved_query') or ''}"
+    out: list[str] = []
+    for item in raw_missing:
+        if len(item) > 60 or re.search(r"[\[\]\n。！？]", item) or confuses_dates(item, ctx):
+            continue
+        if not ctx.get("realtime_requested"):
+            m = _DEFENSIVE_REALTIME_MISSING_RE.search(item)
+            if m and m.group(0) not in q_text:
+                continue
+        out.append(item)
+    return out
+
+
 def _validate_composed_text(text: str, ctx: dict) -> None:
     if confuses_dates(text, ctx):
         raise ValueError("日期表述混淆了今天/明天与语料快照日")
@@ -399,6 +433,18 @@ def _validate_composed_text(text: str, ctx: dict) -> None:
     extra_nums = numbers(stripped) - ctx["allowed_numbers"]
     if extra_nums:
         raise ValueError(f"正文新增了事实白名单之外的数字：{sorted(extra_nums)}")
+    facts_text = ctx.get("facts_text", "")
+    defensive = _DEFENSIVE_BOILERPLATE_RE.search(stripped)
+    if defensive and defensive.group(0) not in facts_text:
+        raise ValueError(
+            f"正文包含防御性免责话术「{defensive.group(0)}」，请直接删除只为防止被质疑的收尾或提醒句"
+        )
+    if not ctx.get("has_missing") and not ctx.get("realtime_requested"):
+        unprompted = _UNPROMPTED_MISSING_TAIL_RE.search(stripped)
+        if unprompted and unprompted.group(0) not in facts_text:
+            raise ValueError(
+                f"missing 为空时不得额外补写防御性缺口句（「{unprompted.group(0)}」），请删除该句直接收尾"
+            )
 
 
 class ComposedAnswer(Record):
@@ -580,13 +626,11 @@ def _fallback_compose(accepted, by_ref, missing, data, *, include_notice=True):
     if unique_missing:
         joined = "、".join(unique_missing)
         if accepted:
-            blocks.append(f"另外，这几篇笔记里没有提到{joined}，这部分建议再核对原帖或官方信息。")
+            blocks.append(f"笔记未提及{joined}。")
         else:
-            blocks.append(f"现有的本地笔记里没有提到{joined}，暂时无法确认。")
+            blocks.append(f"本地笔记未提及{joined}。")
     elif not accepted and include_notice:
-        blocks.append("这几篇本地笔记里没有直接对应的依据，暂时无法确认。")
-    if data.get("conflict") and accepted:
-        blocks.append("不同笔记的反馈略有出入，具体以原帖为准。")
+        blocks.append("本地笔记中没有找到直接对应的内容。")
     return blocks
 
 
@@ -616,13 +660,7 @@ def _fallback_continuation_segments(
         joined = "、".join(unique_missing)
         last = segments[-1]
         segments[-1] = ContinuationSegment(
-            text=f"{last.text}\n\n另外，这几篇笔记里没有提到{joined}，这部分建议再核对原帖或官方信息。",
-            fact_ids=last.fact_ids,
-        )
-    if data.get("conflict") and segments:
-        last = segments[-1]
-        segments[-1] = ContinuationSegment(
-            text=f"{last.text}\n\n不同笔记的反馈略有出入，具体以原帖为准。",
+            text=f"{last.text}\n\n笔记未提及{joined}。",
             fact_ids=last.fact_ids,
         )
     return segments
@@ -687,7 +725,13 @@ def build_compose_inputs(accepted, by_ref, missing, data, ctx):
         ],
         "missing": list(dict.fromkeys(missing)),
     }
-    compose_ctx = {**ctx, "allowed_refs": allowed_refs, "allowed_numbers": allowed_numbers}
+    compose_ctx = {
+        **ctx,
+        "allowed_refs": allowed_refs,
+        "allowed_numbers": allowed_numbers,
+        "facts_text": " ".join(f.text for f in accepted),
+        "has_missing": bool(compose_payload["missing"]),
+    }
     return compose_payload, compose_ctx
 
 
@@ -960,8 +1004,7 @@ async def verified_facts_events(
             facts.append(f.with_evidence(by_ref[f.ref]))
             fact_draft_ids.append(draft_id)
     local_rejections = len(draft.facts) - len(facts)
-    missing = [s for s in draft.missing if len(s) <= 60 and not re.search(r"[\[\]\n。！？]", s)
-               and not confuses_dates(s, ctx)]
+    missing = _filter_missing(draft.missing, data, ctx)
 
     eligible_early, early_skip_reason = (
         is_early_lead_eligible_request(

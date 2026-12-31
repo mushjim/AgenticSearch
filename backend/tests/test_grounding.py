@@ -203,5 +203,61 @@ class VerifiedAnswers(unittest.IsolatedAsyncioTestCase):
         self.assertIn("今天是 2026-12-26", msg)
         self.assertIn("2026-09-03", msg)
         self.assertNotIn("余票", msg)
+        self.assertNotIn("官方当日为准", msg)
         self.assertNotIn("克重", extract_salient_entities("减脂烩饭牛肋条和配菜克重", {}, 100))
         self.assertNotIn("安全性", extract_salient_entities("尿布台闲置与安全性争议", {}, 100))
+
+    async def test_defensive_tails_and_unasked_realtime_missing_are_removed(self):
+        erhai_src = dict(
+            ref=1,
+            title="大理洱海生态廊道骑行避坑",
+            published_at="2026-08-10",
+            excerpt="洱海生态廊道外面的车进不去，只能租里面的交通工具。电瓶车旺季租金20块/h，大狗车半小时40多块钱。",
+        )
+        erhai_facts = [
+            dict(
+                text="洱海生态廊道外面的车进不去，只能租廊道里面的交通工具。",
+                ref=1,
+                quotes=["洱海生态廊道外面的车进不去，只能租里面的交通工具"],
+            ),
+            dict(
+                text="廊道内电瓶车旺季租金为20块/h，大狗车半小时40多块钱。",
+                ref=1,
+                quotes=["电瓶车旺季租金20块/h，大狗车半小时40多块钱"],
+            ),
+        ]
+        erhai_data = dict(
+            original="大理洱海生态廊道能骑外面的车进去吗，每小时租金多少？",
+            sources=[erhai_src],
+            time_sensitive=False,
+            conflict=True,
+            **DATES,
+        )
+        draft = dict(facts=erhai_facts, missing=["官方实时租金"])
+        defensive_answer = {
+            "answer": "洱海生态廊道外面的车进不去，只能租里面的交通工具 [1]。电瓶车旺季租金为20块/h，大狗车半小时40多块钱 [1]。不过这几篇笔记里没有提到淡季租金和官方实时租金，出发前最好再向官方确认一下。"
+        }
+        clean_answer = {
+            "answer": "洱海生态廊道外面的车进不去，只能租里面的交通工具 [1]。电瓶车旺季租金为20块/h，大狗车半小时40多块钱 [1]。"
+        }
+        client = SimpleNamespace(
+            structured=AsyncMock(side_effect=[draft, {"supported": [1, 2]}, defensive_answer, clean_answer])
+        )
+        blocks, audit = await verified_facts(client, erhai_data, lambda: False)
+        self.assertEqual(audit["missing"], [])
+        self.assertTrue(audit["composed"])
+        joined = "\n".join(blocks)
+        self.assertNotIn("官方确认", joined)
+        self.assertNotIn("没有提到", joined)
+        self.assertIn("20块/h", joined)
+
+        # Fallback path must also omit defensive recommendation and conflict meta-disclaimer.
+        client_fb = SimpleNamespace(
+            structured=AsyncMock(side_effect=[draft, {"supported": [1, 2]}, defensive_answer, defensive_answer])
+        )
+        fb_blocks, fb_audit = await verified_facts(client_fb, erhai_data, lambda: False)
+        self.assertFalse(fb_audit["composed"])
+        fb_text = "\n".join(fb_blocks)
+        self.assertNotIn("核对原帖", fb_text)
+        self.assertNotIn("略有出入", fb_text)
+        self.assertNotIn("以原帖为准", fb_text)

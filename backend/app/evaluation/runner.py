@@ -344,15 +344,15 @@ class MockV2Transport(httpx.AsyncBaseTransport):
         parts = []
         if data.get("realtime_requested"):
             parts.append(
-                f"今天是 {data['current_date']}，本地语料快照截至 {data['snapshot']}，以下仅基于历史笔记，当日实时状态请以官方为准。"
+                f"今天是 {data['current_date']}，本地语料快照截至 {data['snapshot']}，无法确认当日实时状态。"
             )
         for item in facts:
             txt = str(item.get("text") or "").rstrip("。")
             ref = int(item["ref"])
             parts.append(f"{txt}。[{ref}]")
         if missing:
-            parts.append(f"此外，现有笔记未提及{'、'.join(missing)}。")
-        answer = "\n\n".join(parts) if parts else "本地笔记未找到直接依据，暂时无法确认。"
+            parts.append(f"笔记未提及{'、'.join(missing)}。")
+        answer = "\n\n".join(parts) if parts else "本地笔记中没有找到直接对应的内容。"
         return {"answer": answer}
 
     def _mock_compose_continuation(self, data: Mapping[str, Any]) -> dict[str, Any]:

@@ -58,6 +58,6 @@ class Offline:
             rows.append((len(match), f"摘录（{source['published_at'] or '日期未知'}）{line} [{source['ref']}]"))
         rows.sort(key=lambda p: -p[0])
         output = "\n".join(s for score, s in rows[:2] if score * 2 >= rows[0][0])
-        output = (output.strip() or "缺乏可核实的信息。") + "\n以上仅为离线检索摘录，未核实当前情况。"
+        output = output.strip() or "本地笔记中没有找到直接对应的内容。"
         for i in range(0, len(output), 24):
             yield output[i : i + 24]
