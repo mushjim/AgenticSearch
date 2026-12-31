@@ -1,5 +1,6 @@
 import type {
   AgentSseEvent,
+  ConversationRecord,
   SearchContext,
   SearchRoundRecord,
   SessionState,
@@ -7,6 +8,7 @@ import type {
   TurnRecord,
   TurnStatus,
 } from '../types/search';
+import { normalizeRestoredTurn } from './historyStorage';
 
 const TERMINAL_STATUSES: ReadonlySet<TurnStatus> = new Set([
   'done',
@@ -21,6 +23,8 @@ export function isTerminalStatus(status: TurnStatus): boolean {
 
 export function createInitialSessionState(): SessionState {
   return {
+    sessionId: null,
+    lastActivityAt: null,
     turns: [],
     activeTurnId: null,
     selectedSourceTurnId: null,
@@ -41,13 +45,21 @@ export type SessionAction =
   | { type: 'SET_DRAFT'; draft: string }
   | {
       type: 'START_TURN';
+      sessionId?: string;
       turnId: string;
       query: string;
       contextSnapshot: SearchContext | null;
       clearDraft: boolean;
       submittedAtMs?: number;
+      activityAtMs?: number;
     }
-  | { type: 'SSE_EVENT'; turnId: string; event: AgentSseEvent; receivedAtMs?: number }
+  | {
+      type: 'SSE_EVENT';
+      turnId: string;
+      event: AgentSseEvent;
+      receivedAtMs?: number;
+      activityAtMs?: number;
+    }
   | {
       type: 'RECORD_ANSWER_PAINT';
       turnId: string;
@@ -59,13 +71,20 @@ export type SessionAction =
       turnId: string;
       message: string;
       retryable: boolean;
+      activityAtMs?: number;
     }
-  | { type: 'STOP_TURN'; turnId: string }
-  | { type: 'STREAM_INTERRUPTED'; turnId: string; message?: string }
+  | { type: 'STOP_TURN'; turnId: string; activityAtMs?: number }
+  | {
+      type: 'STREAM_INTERRUPTED';
+      turnId: string;
+      message?: string;
+      activityAtMs?: number;
+    }
   | { type: 'TOGGLE_TRACE'; turnId: string }
   | { type: 'SELECT_CITATION'; turnId: string; ref: number }
   | { type: 'SELECT_SOURCE_TURN'; turnId: string }
   | { type: 'RETURN_TO_LATEST_SOURCES' }
+  | { type: 'LOAD_CONVERSATION'; conversation: ConversationRecord }
   | { type: 'RESET_SESSION' };
 
 function createTurn(
@@ -410,6 +429,8 @@ export function sessionReducer(state: SessionState, action: SessionAction): Sess
       );
       return {
         ...state,
+        sessionId: state.sessionId ?? action.sessionId ?? action.turnId,
+        lastActivityAt: action.activityAtMs ?? Date.now(),
         turns: [...state.turns, newTurn],
         activeTurnId: action.turnId,
         selectedSourceTurnId: action.turnId,
@@ -421,15 +442,17 @@ export function sessionReducer(state: SessionState, action: SessionAction): Sess
 
     case 'SSE_EVENT': {
       let updatedTurn: TurnRecord | null = null;
+      let turnChanged = false;
       const receivedAtMs = action.receivedAtMs ?? monotonicNow();
       const turns = state.turns.map((turn) => {
         if (turn.turnId !== action.turnId) {
           return turn;
         }
         updatedTurn = applySseEvent(turn, action.event, receivedAtMs);
+        turnChanged = updatedTurn !== turn;
         return updatedTurn;
       });
-      if (!updatedTurn) {
+      if (!updatedTurn || !turnChanged) {
         return state;
       }
 
@@ -454,6 +477,7 @@ export function sessionReducer(state: SessionState, action: SessionAction): Sess
 
       return {
         ...state,
+        lastActivityAt: action.activityAtMs ?? Date.now(),
         turns,
         activeTurnId,
         pendingClarification,
@@ -514,10 +538,12 @@ export function sessionReducer(state: SessionState, action: SessionAction): Sess
     }
 
     case 'PRE_SEND_ERROR': {
+      let changed = false;
       const turns = state.turns.map((turn) => {
         if (turn.turnId !== action.turnId || isTerminalStatus(turn.status)) {
           return turn;
         }
+        changed = true;
         return {
           ...turn,
           status: 'error' as const,
@@ -529,16 +555,19 @@ export function sessionReducer(state: SessionState, action: SessionAction): Sess
       });
       return {
         ...state,
+        lastActivityAt: changed ? (action.activityAtMs ?? Date.now()) : state.lastActivityAt,
         turns,
         activeTurnId: state.activeTurnId === action.turnId ? null : state.activeTurnId,
       };
     }
 
     case 'STOP_TURN': {
+      let changed = false;
       const turns = state.turns.map((turn) => {
         if (turn.turnId !== action.turnId || isTerminalStatus(turn.status)) {
           return turn;
         }
+        changed = true;
         return {
           ...turn,
           status: 'stopped' as const,
@@ -548,16 +577,19 @@ export function sessionReducer(state: SessionState, action: SessionAction): Sess
       });
       return {
         ...state,
+        lastActivityAt: changed ? (action.activityAtMs ?? Date.now()) : state.lastActivityAt,
         turns,
         activeTurnId: state.activeTurnId === action.turnId ? null : state.activeTurnId,
       };
     }
 
     case 'STREAM_INTERRUPTED': {
+      let changed = false;
       const turns = state.turns.map((turn) => {
         if (turn.turnId !== action.turnId || isTerminalStatus(turn.status)) {
           return turn;
         }
+        changed = true;
         return {
           ...turn,
           status: 'interrupted' as const,
@@ -569,6 +601,7 @@ export function sessionReducer(state: SessionState, action: SessionAction): Sess
       });
       return {
         ...state,
+        lastActivityAt: changed ? (action.activityAtMs ?? Date.now()) : state.lastActivityAt,
         turns,
         activeTurnId: state.activeTurnId === action.turnId ? null : state.activeTurnId,
       };
@@ -613,6 +646,24 @@ export function sessionReducer(state: SessionState, action: SessionAction): Sess
         selectedSourceTurnId: latestTurn ? latestTurn.turnId : null,
         selectedCitationRef: null,
         isInspectingHistory: false,
+      };
+    }
+
+    case 'LOAD_CONVERSATION': {
+      const restoredTurns = action.conversation.turns.map((turn, idx) =>
+        normalizeRestoredTurn(turn, idx),
+      );
+      const latestTurn = restoredTurns[restoredTurns.length - 1] ?? null;
+      return {
+        sessionId: action.conversation.id,
+        lastActivityAt: action.conversation.updatedAt,
+        turns: restoredTurns,
+        activeTurnId: null,
+        selectedSourceTurnId: latestTurn ? latestTurn.turnId : null,
+        selectedCitationRef: null,
+        isInspectingHistory: false,
+        draft: '',
+        pendingClarification: action.conversation.pendingClarification ?? null,
       };
     }
 

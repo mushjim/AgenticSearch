@@ -166,3 +166,38 @@ export function ArrowRightIcon({ className, ...props }: IconProps) {
     </svg>
   );
 }
+
+export function HistoryIcon({ className, ...props }: IconProps) {
+  return (
+    <svg width="15" height="15" viewBox="0 0 15 15" fill="none" aria-hidden="true" className={className} {...props}>
+      <path
+        d="M2.6 7.5A4.9 4.9 0 1 0 4 4.1M2.6 2.6V4.8H4.8"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M7.5 4.8V7.6L9.4 8.8"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+export function TrashIcon({ className, ...props }: IconProps) {
+  return (
+    <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true" className={className} {...props}>
+      <path
+        d="M2.8 4H11.2M5.2 4V2.9C5.2 2.6 5.5 2.3 5.8 2.3H8.2C8.5 2.3 8.8 2.6 8.8 2.9V4M4.1 4L4.6 11.1C4.6 11.5 4.9 11.8 5.3 11.8H8.7C9.1 11.8 9.4 11.5 9.4 11.1L9.9 4"
+        stroke="currentColor"
+        strokeWidth="1.3"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}

@@ -1,5 +1,6 @@
-import { useState } from 'react';
-import type { HealthInfo } from '../types/search';
+import { useEffect, useState } from 'react';
+import type { ConversationRecord, HealthInfo } from '../types/search';
+import { HistoryPopover } from './HistoryPopover';
 import { AlertIcon, BookIcon, BrandMark, PlusIcon, RefreshIcon } from './Icons';
 
 interface HeaderProps {
@@ -7,12 +8,17 @@ interface HeaderProps {
   healthLoading: boolean;
   healthError: string | null;
   hasConversation: boolean;
+  activeSessionId: string | null;
+  history: ConversationRecord[];
   isStreaming: boolean;
   hasUnsentDraft: boolean;
   sourceCount: number;
   sourcePanelOpen: boolean;
   onToggleSourcePanel: () => void;
   onNewChat: () => void;
+  onSelectConversation: (conversationId: string) => void;
+  onDeleteConversation: (conversationId: string) => void;
+  onClearHistory: () => void;
   onRecheckHealth: () => void;
 }
 
@@ -21,15 +27,24 @@ export function Header({
   healthLoading,
   healthError,
   hasConversation,
+  activeSessionId,
+  history,
   isStreaming,
   hasUnsentDraft,
   sourceCount,
   sourcePanelOpen,
   onToggleSourcePanel,
   onNewChat,
+  onSelectConversation,
+  onDeleteConversation,
+  onClearHistory,
   onRecheckHealth,
 }: HeaderProps) {
   const [confirmReset, setConfirmReset] = useState(false);
+
+  useEffect(() => {
+    setConfirmReset(false);
+  }, [activeSessionId, hasConversation]);
 
   const verticals = health?.verticals?.length ? health.verticals : ['美食', '旅游', '美妆', '育儿'];
   const providerLabel = !health
@@ -107,6 +122,16 @@ export function Header({
               <span>{providerLabel}</span>
             </div>
           )}
+
+          <HistoryPopover
+            history={history}
+            activeSessionId={activeSessionId}
+            isStreaming={isStreaming}
+            hasUnsentDraft={hasUnsentDraft}
+            onSelectConversation={onSelectConversation}
+            onDeleteConversation={onDeleteConversation}
+            onClearHistory={onClearHistory}
+          />
 
           {hasConversation && !confirmReset && (
             <>

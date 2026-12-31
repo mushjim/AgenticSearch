@@ -670,4 +670,211 @@ describe('Agentic Search Desktop UI', () => {
       expect(second[i].query).not.toBe(first[i].query);
     }
   });
+
+  it('persists conversations across reload, restores sources/trace, and continues with context', async () => {
+    const searchPayloads: Array<{ query: string; context?: { recent?: Array<{ question: string }>; pending_clarification?: string | null } }> = [];
+    let reqNo = 0;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).startsWith('/api/health')) {
+        return Response.json(READY_HEALTH);
+      }
+      reqNo += 1;
+      const body = JSON.parse(String(init?.body ?? '{}'));
+      searchPayloads.push(body);
+      const reqId = `hist-req-${reqNo}`;
+      return makeSseResponse([
+        { event: 'start', request_id: reqId, mode: 'dual', city: '多垂类', snapshot: '2026-09-03', query: body.query, provider: 'offline', model: 'local-rules' },
+        { event: 'tool_start', request_id: reqId, round: 1, call_id: 'r1-1', tool: 'community_search', query: body.query, tag_ids: [] },
+        { event: 'tool_end', request_id: reqId, round: 1, call_id: 'r1-1', tool: 'community_search', status: 'ok', hits: [{ post_id: `p-${reqNo}`, title: `参考帖-${reqNo}`, published_at: '2026-06-01', rank: 1 }], elapsed_ms: 9 },
+        {
+          event: 'sources',
+          request_id: reqId,
+          items: [
+            { ref: 1, post_id: `p-${reqNo}`, title: `参考帖-${reqNo}`, published_at: '2026-06-01', excerpt: `来自第 ${reqNo} 次检索的真实摘录`, via: [{ round: 1, call_id: 'r1-1', tool: 'community_search', rank: 1 }] },
+          ],
+        },
+        { event: 'answer_delta', request_id: reqId, text: `第 ${reqNo} 轮回答内容 [1]` },
+        { event: 'done', request_id: reqId, answer: `第 ${reqNo} 轮回答内容 [1]`, kind: 'answer', rounds: 1, ms: 35, failed_calls: [], conflict: false, usage: [], citations: { valid: [1], invalid: [], missing: false, warning: false } },
+      ]);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const user = userEvent.setup();
+    const firstRender = render(<App />);
+
+    await user.type(await screen.findByRole('textbox', { name: '输入生活攻略问题' }), '黄皮怎么选粉色口红？');
+    await user.click(screen.getByRole('button', { name: '发送问题' }));
+    await waitFor(() => expect(screen.getByText(/第 1 轮回答内容/)).toBeInTheDocument());
+
+    // Simulate page refresh: unmount and remount App.
+    firstRender.unmount();
+    render(<App />);
+
+    // Defaults to HomeView with "最近对话" section showing the saved conversation.
+    expect(await screen.findByRole('heading', { level: 1, name: '今天想查什么攻略？' })).toBeInTheDocument();
+    const recentSection = screen.getByRole('region', { name: '最近对话' });
+    expect(within(recentSection).getByText('黄皮怎么选粉色口红？')).toBeVisible();
+    expect(screen.getByRole('button', { name: '历史对话（1 条）' })).toBeVisible();
+
+    // Open the historical conversation from HomeView.
+    await user.click(within(recentSection).getByRole('button', { name: /^黄皮怎么选粉色口红？/ }));
+    await waitFor(() => expect(screen.getByText(/第 1 轮回答内容/)).toBeInTheDocument());
+
+    // Citation opens SourcePanel with restored source excerpt, and trace is expandable.
+    await user.click(screen.getByRole('button', { name: '查看第 1 轮回答的第 1 条参考资料' }));
+    expect(within(screen.getByLabelText('参考资料栏')).getByText('参考帖-1')).toBeVisible();
+    const traceBtn = screen.getByRole('button', { name: '已检索 1 轮 · 1 篇资料' });
+    expect(traceBtn).toHaveAttribute('aria-expanded', 'false');
+    await user.click(traceBtn);
+    expect(traceBtn).toHaveAttribute('aria-expanded', 'true');
+
+    // Continue the conversation and verify prior turn context is sent to /api/search.
+    await user.type(screen.getByRole('textbox', { name: '输入追问内容' }), '深唇适合哪一支？');
+    await user.click(screen.getByRole('button', { name: '发送问题' }));
+    await waitFor(() => expect(screen.getByText(/第 2 轮回答内容/)).toBeInTheDocument());
+
+    expect(searchPayloads).toHaveLength(2);
+    expect(searchPayloads[1].context?.recent).toHaveLength(1);
+    expect(searchPayloads[1].context?.recent?.[0].question).toBe('黄皮怎么选粉色口红？');
+  });
+
+  it('keeps at most 5 conversations in LRU order, does not reorder on view, and bumps on continuation', async () => {
+    let reqNo = 0;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).startsWith('/api/health')) {
+        return Response.json(READY_HEALTH);
+      }
+      reqNo += 1;
+      const body = JSON.parse(String(init?.body ?? '{}'));
+      const reqId = `lru-${reqNo}`;
+      return makeSseResponse([
+        { event: 'start', request_id: reqId, mode: 'dual', city: '多垂类', snapshot: '2026-09-03', query: body.query, provider: 'offline', model: 'local-rules' },
+        { event: 'sources', request_id: reqId, items: [] },
+        { event: 'answer_delta', request_id: reqId, text: `回复 ${body.query}` },
+        { event: 'done', request_id: reqId, answer: `回复 ${body.query}`, kind: 'answer', rounds: 1, failed_calls: [], conflict: false, usage: [], citations: null },
+      ]);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const user = userEvent.setup();
+    render(<App />);
+
+    for (let i = 1; i <= 6; i += 1) {
+      const box = await screen.findByRole('textbox', { name: '输入生活攻略问题' });
+      await user.type(box, `主题问题-${i}`);
+      await user.click(screen.getByRole('button', { name: '发送问题' }));
+      await waitFor(() => expect(screen.getByText(`回复 主题问题-${i}`)).toBeInTheDocument());
+      await user.click(screen.getByRole('button', { name: '新对话' }));
+    }
+
+    // Only 5 most recent conversations remain (主题问题-1 evicted).
+    const recentSection = screen.getByRole('region', { name: '最近对话' });
+    const titles = Array.from(recentSection.querySelectorAll('.recent-history-query')).map((el) => el.textContent);
+    expect(titles).toEqual(['主题问题-6', '主题问题-5', '主题问题-4', '主题问题-3', '主题问题-2']);
+
+    // Opening 主题问题-2 just to read should NOT reorder the list.
+    await user.click(within(recentSection).getByRole('button', { name: /^主题问题-2/ }));
+    await waitFor(() => expect(screen.getByText('回复 主题问题-2')).toBeInTheDocument());
+
+    await user.click(screen.getByRole('button', { name: '历史对话（5 条）' }));
+    const dialogBefore = screen.getByRole('dialog', { name: '历史对话列表' });
+    const titlesBefore = Array.from(dialogBefore.querySelectorAll('.history-item-title')).map((el) => el.textContent);
+    expect(titlesBefore).toEqual(['主题问题-6', '主题问题-5', '主题问题-4', '主题问题-3', '主题问题-2']);
+    await user.keyboard('{Escape}');
+
+    // Continuing 主题问题-2 bumps it to #1.
+    await user.type(screen.getByRole('textbox', { name: '输入追问内容' }), '继续追问2');
+    await user.click(screen.getByRole('button', { name: '发送问题' }));
+    await waitFor(() => expect(screen.getByText('回复 继续追问2')).toBeInTheDocument());
+
+    await user.click(screen.getByRole('button', { name: '历史对话（5 条）' }));
+    const dialogAfter = screen.getByRole('dialog', { name: '历史对话列表' });
+    const titlesAfter = Array.from(dialogAfter.querySelectorAll('.history-item-title')).map((el) => el.textContent);
+    expect(titlesAfter).toEqual(['主题问题-2', '主题问题-6', '主题问题-5', '主题问题-4', '主题问题-3']);
+  });
+
+  it('restores pending clarification, guards switching while streaming, and supports single delete and clear all', async () => {
+    const searchPayloads: Array<{ query: string; context?: { pending_clarification?: string | null } }> = [];
+    const ctrl = makeControlledSseResponse();
+    let callCount = 0;
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).startsWith('/api/health')) {
+        return Response.json(READY_HEALTH);
+      }
+      callCount += 1;
+      const body = JSON.parse(String(init?.body ?? '{}'));
+      searchPayloads.push(body);
+      if (callCount === 1) {
+        return makeSseResponse([
+          { event: 'start', request_id: 'clarify-1', mode: 'dual', city: '多垂类', snapshot: '2026-09-03', query: body.query, provider: 'offline', model: 'local-rules' },
+          { event: 'plan', request_id: 'clarify-1', action: 'clarify', hard: [], soft: [], question: '请问出行人数和预算？', queries: [] },
+          { event: 'answer_delta', request_id: 'clarify-1', text: '请问出行人数和预算？' },
+          { event: 'done', request_id: 'clarify-1', answer: '请问出行人数和预算？', kind: 'clarify', rounds: 0, failed_calls: [], conflict: false, usage: [], citations: null },
+        ]);
+      }
+      if (callCount === 2) {
+        return makeSseResponse([
+          { event: 'start', request_id: 'clarify-2', mode: 'dual', city: '多垂类', snapshot: '2026-09-03', query: body.query, provider: 'offline', model: 'local-rules' },
+          { event: 'sources', request_id: 'clarify-2', items: [] },
+          { event: 'answer_delta', request_id: 'clarify-2', text: '已结合补充条件生成攻略。' },
+          { event: 'done', request_id: 'clarify-2', answer: '已结合补充条件生成攻略。', kind: 'answer', rounds: 1, failed_calls: [], conflict: false, usage: [], citations: null },
+        ]);
+      }
+      return ctrl.response;
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const user = userEvent.setup();
+    const first = render(<App />);
+
+    await user.type(await screen.findByRole('textbox', { name: '输入生活攻略问题' }), '周末去哪玩');
+    await user.click(screen.getByRole('button', { name: '发送问题' }));
+    await waitFor(() => expect(screen.getByText('请问出行人数和预算？')).toBeInTheDocument());
+
+    // Simulate reload and verify pending clarification badge + restored hint + sent payload.
+    first.unmount();
+    render(<App />);
+    const recentSection = await screen.findByRole('region', { name: '最近对话' });
+    expect(within(recentSection).getByText('待补充')).toBeVisible();
+    await user.click(within(recentSection).getByRole('button', { name: /^周末去哪玩/ }));
+    expect(screen.getByText('正在等待补充条件，直接输入即可接续原问题')).toBeVisible();
+
+    await user.type(screen.getByRole('textbox', { name: '输入追问内容' }), '两大一小预算1000');
+    await user.click(screen.getByRole('button', { name: '发送问题' }));
+    await waitFor(() => expect(screen.getByText('已结合补充条件生成攻略。')).toBeInTheDocument());
+    expect(searchPayloads[1].context?.pending_clarification).toBe('周末去哪玩');
+
+    // Start a second conversation that stays streaming, then switch via Header popover (must confirm).
+    await user.click(screen.getByRole('button', { name: '新对话' }));
+    await user.type(screen.getByRole('textbox', { name: '输入生活攻略问题' }), '正在流式的问题');
+    await user.click(screen.getByRole('button', { name: '发送问题' }));
+    await act(async () => {
+      ctrl.push({ event: 'start', request_id: 'stream-3', mode: 'dual', city: '多垂类', snapshot: '2026-09-03', query: '正在流式的问题', provider: 'offline', model: 'local-rules' });
+      ctrl.push({ event: 'answer_delta', request_id: 'stream-3', text: '半截流式内容' });
+    });
+    await waitFor(() => expect(screen.getByText('半截流式内容')).toBeInTheDocument());
+
+    await user.click(screen.getByRole('button', { name: '历史对话（2 条）' }));
+    const dialog = screen.getByRole('dialog', { name: '历史对话列表' });
+    await user.click(within(dialog).getByRole('button', { name: /^周末去哪玩/ }));
+    expect(within(dialog).getByRole('alertdialog', { name: '确认切换历史对话' })).toBeVisible();
+    await user.click(within(dialog).getByRole('button', { name: '确认切换' }));
+
+    // Switched to 周末去哪玩, and the aborted streaming conversation is preserved in history.
+    await waitFor(() => expect(screen.getByText('已结合补充条件生成攻略。')).toBeInTheDocument());
+    await user.click(screen.getByRole('button', { name: '历史对话（2 条）' }));
+    const dialog2 = screen.getByRole('dialog', { name: '历史对话列表' });
+    expect(within(dialog2).getByText('正在流式的问题')).toBeVisible();
+
+    // Deleting active conversation returns to HomeView.
+    await user.click(within(dialog2).getByRole('button', { name: '删除对话「周末去哪玩」' }));
+    expect(await screen.findByRole('heading', { level: 1, name: '今天想查什么攻略？' })).toBeInTheDocument();
+
+    // Clear remaining history via HomeView with confirmation.
+    const homeRecent = screen.getByRole('region', { name: '最近对话' });
+    await user.click(within(homeRecent).getByRole('button', { name: '清空' }));
+    await user.click(within(homeRecent).getByRole('button', { name: '确认清空' }));
+    expect(screen.queryByRole('region', { name: '最近对话' })).not.toBeInTheDocument();
+  });
 });

@@ -9,6 +9,7 @@ import { useSearchStream } from './hooks/useSearchStream';
 export function App() {
   const {
     state,
+    history,
     health,
     healthLoading,
     healthError,
@@ -22,6 +23,9 @@ export function App() {
     selectCitation,
     selectSourceTurn,
     returnToLatestSources,
+    openConversation,
+    deleteConversation,
+    clearHistory,
     resetSession,
   } = useSearchStream();
 
@@ -70,6 +74,23 @@ export function App() {
     resetSession();
   };
 
+  const handleSelectConversation = (conversationId: string) => {
+    setSourcePanelOpen(false);
+    openConversation(conversationId);
+  };
+
+  const handleDeleteConversation = (conversationId: string) => {
+    if (conversationId === state.sessionId) {
+      setSourcePanelOpen(false);
+    }
+    deleteConversation(conversationId);
+  };
+
+  const handleClearHistory = () => {
+    setSourcePanelOpen(false);
+    clearHistory();
+  };
+
   const sourceCount = selectedSourceTurn?.sources.length ?? 0;
 
   // Announce only major status milestones to screen readers (not per-chunk deltas).
@@ -116,20 +137,29 @@ export function App() {
         healthLoading={healthLoading}
         healthError={healthError}
         hasConversation={hasConversation}
+        activeSessionId={state.sessionId}
+        history={history}
         isStreaming={isStreaming}
         hasUnsentDraft={state.draft.trim().length > 0}
         sourceCount={sourceCount}
         sourcePanelOpen={sourcePanelOpen}
         onToggleSourcePanel={() => setSourcePanelOpen((prev) => !prev)}
         onNewChat={handleNewChat}
+        onSelectConversation={handleSelectConversation}
+        onDeleteConversation={handleDeleteConversation}
+        onClearHistory={handleClearHistory}
         onRecheckHealth={() => void checkHealth(true)}
       />
 
       {!hasConversation ? (
         <HomeView
           draft={state.draft}
+          history={history}
           onDraftChange={setDraft}
           onSubmit={(q) => void submitQuery(q)}
+          onSelectConversation={handleSelectConversation}
+          onDeleteConversation={handleDeleteConversation}
+          onClearHistory={handleClearHistory}
           health={health}
           healthLoading={healthLoading}
           healthError={healthError}
@@ -140,6 +170,7 @@ export function App() {
           <div className={`result-layout ${sourcePanelOpen ? 'result-layout--with-panel' : ''}`}>
             <main className="conversation-column" aria-label="问答区">
               <Conversation
+                key={state.sessionId ?? 'empty'}
                 turns={state.turns}
                 activeTurnId={state.activeTurnId}
                 selectedSourceTurnId={selectedSourceTurn?.turnId ?? null}

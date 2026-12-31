@@ -59,6 +59,11 @@ export function Conversation({
     setShowJumpLatest(false);
   };
 
+  // Scroll to the latest turn when mounting a conversation (e.g. opening from history).
+  useEffect(() => {
+    scrollToBottom(false);
+  }, []);
+
   // When a new turn is submitted, snap to follow the new turn.
   useEffect(() => {
     if (turns.length > prevTurnCountRef.current) {

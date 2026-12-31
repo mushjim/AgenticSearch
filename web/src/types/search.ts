@@ -318,7 +318,18 @@ export interface TurnRecord {
   timing: TurnTiming;
 }
 
+export interface ConversationRecord {
+  id: string;
+  title: string;
+  createdAt: number;
+  updatedAt: number;
+  turns: TurnRecord[];
+  pendingClarification: string | null;
+}
+
 export interface SessionState {
+  sessionId: string | null;
+  lastActivityAt: number | null;
   turns: TurnRecord[];
   activeTurnId: string | null;
   selectedSourceTurnId: string | null;
