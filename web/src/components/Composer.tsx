@@ -142,7 +142,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
           onKeyDown={handleKeyDown}
           placeholder={
             placeholder ||
-            (variant === 'home' ? '例如，家里没有烤箱，怎么做芝士蛋糕？' : '继续追问，或补充你的限制条件…')
+            (variant === 'home' ? '美食、旅游、美妆与育儿笔记问答' : '继续追问，或补充你的限制条件…')
           }
           aria-label={variant === 'home' ? '输入生活攻略问题' : '输入追问内容'}
           aria-invalid={isOverLimit || Boolean(validationError)}
@@ -151,9 +151,9 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 
         <div className="composer-footer">
           <div className="composer-meta">
-            <span className="composer-mode-note">
-              {variant === 'home' ? '本地双路检索' : hintText || 'Enter 发送 · Shift + Enter 换行'}
-            </span>
+            {variant === 'result' && hintText && (
+              <span className="composer-mode-note">{hintText}</span>
+            )}
             {charCount > 800 && (
               <span className={`char-counter ${isOverLimit ? 'char-counter--over' : ''}`}>
                 {charCount} / {MAX_QUERY_CHARS}
@@ -179,9 +179,9 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
                 onClick={trySubmit}
                 disabled={disabled || isEmpty || isOverLimit}
                 aria-label="发送问题"
+                title="发送 (Enter)"
               >
                 <SendIcon />
-                <span>发送</span>
               </button>
             )}
           </div>

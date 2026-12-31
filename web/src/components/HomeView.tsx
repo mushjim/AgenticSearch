@@ -1,19 +1,13 @@
 import { useRef, useState } from 'react';
+import {
+  drawFreshRecommendations,
+  type RecommendedQuestion,
+} from '../lib/recommendations';
 import type { HealthInfo } from '../types/search';
 import { Composer, type ComposerHandle } from './Composer';
-import { AlertIcon, RefreshIcon, TempleSketch } from './Icons';
+import { AlertIcon, ArrowRightIcon, RefreshIcon } from './Icons';
 
-export interface RecommendedQuestion {
-  label: string;
-  query: string;
-}
-
-export const RECOMMENDED_QUESTIONS: RecommendedQuestion[] = [
-  { label: '免烤箱芝士蛋糕', query: '不用烤箱怎么做芝士蛋糕？' },
-  { label: '八达岭交通', query: '去八达岭长城怎么坐高铁？' },
-  { label: '黄皮选口红', query: '黄皮怎么选粉色口红？' },
-  { label: '宝宝夜奶', query: '夜里给宝宝冲奶有哪些省事的准备方法？' },
-];
+export type { RecommendedQuestion, VerticalKey } from '../lib/recommendations';
 
 interface HomeViewProps {
   draft: string;
@@ -35,6 +29,7 @@ export function HomeView({
   onRecheckHealth,
 }: HomeViewProps) {
   const composerRef = useRef<ComposerHandle | null>(null);
+  const [recommendations] = useState<RecommendedQuestion[]>(() => drawFreshRecommendations());
   const [pendingRec, setPendingRec] = useState<RecommendedQuestion | null>(null);
 
   const applyRecommendation = (rec: RecommendedQuestion) => {
@@ -59,11 +54,7 @@ export function HomeView({
     <main className="home-view">
       <div className="home-center">
         <div className="home-hero">
-          <TempleSketch className="home-sketch" />
           <h1 className="home-title">今天想查什么攻略？</h1>
-          <p className="home-subtitle">
-            从美食、旅游、美妆和育儿笔记中查找经验，逐条对照原文。
-          </p>
         </div>
 
         {serviceBlocked && (
@@ -131,14 +122,21 @@ export function HomeView({
         )}
 
         <div className="recommendations" aria-label="推荐问题">
-          {RECOMMENDED_QUESTIONS.map((rec) => (
+          {recommendations.map((rec) => (
             <button
-              key={rec.label}
+              key={rec.verticalKey}
               type="button"
-              className="rec-chip"
+              className={`rec-card rec-card--${rec.verticalKey}`}
               onClick={() => handleRecClick(rec)}
             >
-              {rec.label}
+              <span className="rec-card-top">
+                <span className="rec-card-tag">
+                  <span className="rec-card-dot" aria-hidden="true" />
+                  <span>{rec.vertical}</span>
+                </span>
+                <ArrowRightIcon className="rec-card-arrow" />
+              </span>
+              <span className="rec-card-query">{rec.query}</span>
             </button>
           ))}
         </div>

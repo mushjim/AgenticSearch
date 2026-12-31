@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { parseAnswerCitations } from '../lib/citations';
 import type { TurnRecord } from '../types/search';
-import { AlertIcon, ChevronIcon, SearchIcon } from './Icons';
+import { AlertIcon, ChevronIcon, CloseIcon, SearchIcon } from './Icons';
 import { SourceCard } from './SourceCard';
 
 interface SourcePanelProps {
@@ -9,6 +9,7 @@ interface SourcePanelProps {
   selectedCitationRef: number | null;
   isInspectingHistory: boolean;
   onReturnToLatest: () => void;
+  onClose: () => void;
 }
 
 export function SourcePanel({
@@ -16,6 +17,7 @@ export function SourcePanel({
   selectedCitationRef,
   isInspectingHistory,
   onReturnToLatest,
+  onClose,
 }: SourcePanelProps) {
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const cardRefs = useRef<Map<number, HTMLElement>>(new Map());
@@ -67,30 +69,37 @@ export function SourcePanel({
     if (selectedCitationRef === null) {
       return;
     }
-    const container = bodyRef.current;
-    const target = cardRefs.current.get(selectedCitationRef);
-    if (!container || !target) {
-      return;
-    }
-    const containerRect = container.getBoundingClientRect();
-    const targetRect = target.getBoundingClientRect();
-    const nextTop =
-      container.scrollTop + (targetRect.top - containerRect.top) - 16;
+    const rafId = requestAnimationFrame(() => {
+      const container = bodyRef.current;
+      const target = cardRefs.current.get(selectedCitationRef);
+      if (!container || !target) {
+        return;
+      }
 
-    const reduced =
-      typeof window !== 'undefined' &&
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const reduced =
+        typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    if (typeof container.scrollTo === 'function') {
-      container.scrollTo({
-        top: Math.max(0, nextTop),
-        behavior: reduced ? 'auto' : 'smooth',
-      });
-    } else {
-      container.scrollTop = Math.max(0, nextTop);
-    }
-  }, [turn?.turnId, selectedCitationRef, othersExpanded]);
+      const isFirstCited = citedSources[0]?.ref === selectedCitationRef;
+      let nextTop = 0;
+      if (!isFirstCited) {
+        const containerRect = container.getBoundingClientRect();
+        const targetRect = target.getBoundingClientRect();
+        nextTop = Math.max(0, container.scrollTop + (targetRect.top - containerRect.top) - 20);
+      }
+
+      if (typeof container.scrollTo === 'function') {
+        container.scrollTo({
+          top: nextTop,
+          behavior: reduced ? 'auto' : 'smooth',
+        });
+      } else {
+        container.scrollTop = nextTop;
+      }
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [turn?.turnId, selectedCitationRef, othersExpanded, citedSources]);
 
   const setCardRef = (refNo: number) => (el: HTMLElement | null) => {
     if (el) {
@@ -116,15 +125,26 @@ export function SourcePanel({
             <span role="status">正在回看第 {historicalTurn.turnIndex} 轮资料</span>
           ) : '参考资料'}
         </h2>
-        {historicalTurn && (
+        <div className="source-panel-header-actions">
+          {historicalTurn && (
+            <button
+              type="button"
+              className="return-latest-btn"
+              onClick={onReturnToLatest}
+            >
+              回到最新回答
+            </button>
+          )}
           <button
             type="button"
-            className="return-latest-btn"
-            onClick={onReturnToLatest}
+            className="source-close-btn"
+            onClick={onClose}
+            aria-label="收起参考资料"
+            title="收起参考资料 (Esc)"
           >
-            回到最新回答
+            <CloseIcon />
           </button>
-        )}
+        </div>
       </div>
 
       <div ref={bodyRef} className="source-panel-body">

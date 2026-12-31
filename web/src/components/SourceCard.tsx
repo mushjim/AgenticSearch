@@ -1,5 +1,7 @@
-import { forwardRef } from 'react';
+import { forwardRef, useState } from 'react';
 import type { SourceItem } from '../types/search';
+
+const EXCERPT_COLLAPSE_THRESHOLD = 90;
 
 interface SourceCardProps {
   source: SourceItem;
@@ -30,15 +32,28 @@ function hitRoundsLabel(source: SourceItem): string | null {
   return `第 ${rounds.join('、')} 轮命中`;
 }
 
+function deduplicateExcerpt(title: string, rawExcerpt: string): string {
+  const excerpt = rawExcerpt.trim();
+  const cleanTitle = title.trim();
+  if (!cleanTitle || !excerpt.startsWith(cleanTitle)) {
+    return excerpt;
+  }
+  const rest = excerpt.slice(cleanTitle.length).replace(/^[\s:：\-—|｜·]+/, '').trim();
+  return rest.length > 0 ? rest : excerpt;
+}
+
 export const SourceCard = forwardRef<HTMLElement, SourceCardProps>(function SourceCard(
   { source, isHighlighted },
   ref,
 ) {
-  const titleText = source.title?.trim()
-    ? source.title.trim()
-    : `无标题笔记 · ${source.post_id}`;
+  const [expanded, setExpanded] = useState(false);
+
+  const rawTitle = source.title?.trim() ?? '';
+  const titleText = rawTitle || `无标题笔记 · ${source.post_id}`;
   const dateText = source.published_at?.trim() || '日期未知';
   const metadata = [dateText, ...libraryLabels(source), hitRoundsLabel(source)].filter(Boolean).join(' · ');
+  const displayExcerpt = deduplicateExcerpt(rawTitle, source.excerpt ?? '');
+  const isCollapsible = displayExcerpt.length > EXCERPT_COLLAPSE_THRESHOLD || displayExcerpt.split('\n').length > 4;
 
   return (
     <article
@@ -54,7 +69,20 @@ export const SourceCard = forwardRef<HTMLElement, SourceCardProps>(function Sour
 
       <p className="source-card-meta">{metadata}</p>
 
-      <p className="source-card-excerpt">{source.excerpt}</p>
+      <p className={`source-card-excerpt ${isCollapsible && !expanded ? 'source-card-excerpt--clamped' : ''}`}>
+        {displayExcerpt}
+      </p>
+
+      {isCollapsible && (
+        <button
+          type="button"
+          className="source-expand-btn"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((prev) => !prev)}
+        >
+          {expanded ? '收起' : '展开全文'}
+        </button>
+      )}
     </article>
   );
 });

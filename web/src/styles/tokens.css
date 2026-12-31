@@ -1,40 +1,69 @@
 :root {
-  --bg-canvas: #ffffff;
-  --bg-source-panel: #fbfcfb;
-  --bg-accent-soft: #edf6f2;
-  --bg-subtle: #f5f8f6;
-  --bg-warn-soft: #fdf6ee;
-  --bg-error-soft: #fdf2f2;
+  /* Warm Paper & Light Lifestyle palette */
+  --bg-canvas: #faf7f2;
+  --bg-surface: #fffefc;
+  --bg-source-panel: #f5f1e9;
+  --bg-accent-soft: #efeae1;
+  --bg-subtle: #f1ece3;
+  --bg-warn-soft: #f9efe4;
+  --bg-error-soft: #f9ebeb;
 
-  --text-primary: #192c28;
-  --text-secondary: #566b65;
-  --text-muted: #6c807a;
+  --text-primary: #221e1a;
+  --text-secondary: #5b534a;
+  --text-muted: #6e655b;
 
-  --color-accent: #086551;
-  --color-accent-hover: #065242;
-  --color-accent-active: #054336;
-  --color-warn: #864718;
-  --color-error: #a32929;
+  /* Warm charcoal ink primary interactive color */
+  --color-accent: #26221e;
+  --color-accent-hover: #3c3630;
+  --color-accent-active: #171411;
+  --color-online: #5b7a54;
+  --color-warn: #8c4f1e;
+  --color-error: #a12c2c;
 
-  --border-divider: #dde6e2;
-  --border-input: #cbd9d4;
-  --border-warn: #ebd5be;
-  --border-error: #eec8c8;
+  /* Hairline warm dividers & subtle borders */
+  --border-divider: #e6dfd5;
+  --border-input: #dfd7cb;
+  --border-card: rgba(38, 34, 30, 0.07);
+  --border-highlight: #cdc3b3;
+  --border-warn: #e5ccb0;
+  --border-error: #e7c2c2;
 
-  --shadow-composer: 0 8px 24px rgba(25, 44, 40, 0.06), 0 1px 3px rgba(25, 44, 40, 0.04);
+  /* Muted Morandi vertical accents (Home 2x2 inspiration cards) */
+  --v-food-bg: #f6ece2;
+  --v-food-text: #8a4e27;
+  --v-food-dot: #c47b48;
 
+  --v-travel-bg: #e7eff1;
+  --v-travel-text: #2e5d6b;
+  --v-travel-dot: #5b8d9b;
+
+  --v-beauty-bg: #f5e9ea;
+  --v-beauty-text: #8a4856;
+  --v-beauty-dot: #b87280;
+
+  --v-parenting-bg: #ebf0e6;
+  --v-parenting-text: #47633e;
+  --v-parenting-dot: #759469;
+
+  /* Restrained warm tactile elevation (single elevation system, no heavy dark borders) */
+  --shadow-card: 0 1px 2px rgba(42, 34, 24, 0.04), 0 6px 18px rgba(42, 34, 24, 0.04);
+  --shadow-card-hover: 0 3px 6px rgba(42, 34, 24, 0.06), 0 10px 24px rgba(42, 34, 24, 0.06);
+  --shadow-composer: 0 2px 6px rgba(42, 34, 24, 0.04), 0 10px 26px rgba(42, 34, 24, 0.05);
+  --shadow-composer-focus: 0 2px 8px rgba(42, 34, 24, 0.06), 0 12px 28px rgba(42, 34, 24, 0.07);
+
+  /* Editorial serif display + crisp sans body (avoids jagged Windows SimSun offline) */
+  --font-serif: 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', 'STSong', system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
   --font-sans: system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
 
-  --radius-card: 12px;
-  --radius-message: 16px;
-  --radius-composer-home: 18px;
-  --radius-composer-result: 14px;
+  --radius-card: 14px;
+  --radius-composer-home: 20px;
+  --radius-composer-result: 16px;
   --radius-pill: 999px;
 
-  --header-height: 64px;
+  --header-height: 58px;
   --max-shell-width: 1440px;
-  --max-home-width: 720px;
-  --max-reading-width: 760px;
+  --max-home-width: 660px;
+  --max-reading-width: 720px;
 
   --space-1: 4px;
   --space-2: 8px;

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { HealthInfo } from '../types/search';
-import { AlertIcon, BrandMark, PlusIcon, RefreshIcon } from './Icons';
+import { AlertIcon, BookIcon, BrandMark, PlusIcon, RefreshIcon } from './Icons';
 
 interface HeaderProps {
   health: HealthInfo | null;
@@ -9,6 +9,9 @@ interface HeaderProps {
   hasConversation: boolean;
   isStreaming: boolean;
   hasUnsentDraft: boolean;
+  sourceCount: number;
+  sourcePanelOpen: boolean;
+  onToggleSourcePanel: () => void;
   onNewChat: () => void;
   onRecheckHealth: () => void;
 }
@@ -20,16 +23,33 @@ export function Header({
   hasConversation,
   isStreaming,
   hasUnsentDraft,
+  sourceCount,
+  sourcePanelOpen,
+  onToggleSourcePanel,
   onNewChat,
   onRecheckHealth,
 }: HeaderProps) {
   const [confirmReset, setConfirmReset] = useState(false);
 
   const verticals = health?.verticals?.length ? health.verticals : ['美食', '旅游', '美妆', '育儿'];
-  const scopeLabel = `${verticals.length} 垂类（${verticals.join('·')}）`;
-  const snapshotLabel = health?.snapshot ? `快照 ${health.snapshot}` : null;
-  const providerLabel = !health ? '正在连接' :
-    health.provider === 'live' ? '在线模型模式' : '离线本地模式';
+  const providerLabel = !health
+    ? (healthLoading ? '连接中' : '等待连接')
+    : health.provider === 'live'
+      ? '在线'
+      : '离线';
+  const statusTooltip = !health
+    ? undefined
+    : [
+        health.provider === 'live' ? '在线模型模式' : '离线本地模式',
+        health.model ? `模型 ${health.model}` : null,
+        `${verticals.length} 垂类（${verticals.join('·')}）`,
+        health.snapshot ? `快照 ${health.snapshot}` : null,
+        health.ready && health.counts
+          ? `精选 ${health.counts.curated} · 社区 ${health.counts.community}`
+          : null,
+      ]
+        .filter(Boolean)
+        .join(' · ');
 
   const handleNewChatClick = () => {
     if (isStreaming || hasUnsentDraft) {
@@ -46,22 +66,11 @@ export function Header({
   };
 
   return (
-    <header className="app-header">
+    <header className={`app-header ${hasConversation ? 'app-header--bordered' : ''}`}>
       <div className="app-header-inner">
         <div className="brand-group">
           <BrandMark className="brand-mark" />
-          <div className="brand-text">
-            <span className="brand-name">生活漫游</span>
-            <span className="brand-meta">
-              {!health ? (
-                healthLoading ? '正在检查本地资料...' : '等待连接'
-              ) : snapshotLabel ? (
-                `${scopeLabel} · ${snapshotLabel}`
-              ) : (
-                `${scopeLabel} · 本地攻略`
-              )}
-            </span>
-          </div>
+          <span className="brand-name">生活漫游</span>
         </div>
 
         <div className="header-actions">
@@ -86,26 +95,41 @@ export function Header({
               </button>
             </div>
           ) : (
-            <div className="mode-badge" title={health?.model ? `引擎：${health.model}` : undefined}>
-              <span className="mode-dot" aria-hidden="true" />
+            <div
+              className="mode-status"
+              title={statusTooltip}
+              aria-label={statusTooltip || providerLabel}
+            >
+              <span
+                className={`mode-dot ${!health ? 'mode-dot--pending' : ''}`}
+                aria-hidden="true"
+              />
               <span>{providerLabel}</span>
-              {health?.ready && health.counts && (
-                <span className="mode-counts">
-                  精选 {health.counts.curated} · 社区 {health.counts.community}
-                </span>
-              )}
             </div>
           )}
 
           {hasConversation && !confirmReset && (
-            <button
-              type="button"
-              className="new-chat-btn"
-              onClick={handleNewChatClick}
-            >
-              <PlusIcon />
-              <span>新对话</span>
-            </button>
+            <>
+              <button
+                type="button"
+                className={`header-pill-btn ${sourcePanelOpen ? 'header-pill-btn--active' : ''}`}
+                onClick={onToggleSourcePanel}
+                aria-expanded={sourcePanelOpen}
+                aria-label={sourceCount > 0 ? `参考资料（${sourceCount} 篇）` : '参考资料'}
+              >
+                <BookIcon />
+                <span>{sourceCount > 0 ? `参考资料 ${sourceCount}` : '参考资料'}</span>
+              </button>
+
+              <button
+                type="button"
+                className="new-chat-btn"
+                onClick={handleNewChatClick}
+              >
+                <PlusIcon />
+                <span>新对话</span>
+              </button>
+            </>
           )}
 
           {hasConversation && confirmReset && (

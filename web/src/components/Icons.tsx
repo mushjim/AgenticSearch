@@ -5,87 +5,23 @@ type IconProps = SVGProps<SVGSVGElement>;
 export function BrandMark({ className, ...props }: IconProps) {
   return (
     <svg
-      width="32"
-      height="32"
-      viewBox="0 0 32 32"
+      width="26"
+      height="26"
+      viewBox="0 0 26 26"
       fill="none"
       aria-hidden="true"
       className={className}
       {...props}
     >
-      <rect x="1.5" y="1.5" width="29" height="29" rx="8" fill="#EDF6F2" stroke="#CBD9D4" />
+      <rect x="1" y="1" width="24" height="24" rx="7" fill="#EFEAE1" />
+      <circle cx="13" cy="13" r="6.8" stroke="#26221E" strokeWidth="1.45" />
       <path
-        d="M16 7.5L11.5 11.5H20.5L16 7.5Z"
-        stroke="#086551"
-        strokeWidth="1.5"
+        d="M15.7 10.3L14.2 14.2L10.3 15.7L11.8 11.8L15.7 10.3Z"
+        stroke="#26221E"
+        strokeWidth="1.35"
         strokeLinejoin="round"
-      />
-      <path
-        d="M9.5 15.2H22.5M11.2 11.5L9.5 15.2M20.8 11.5L22.5 15.2"
-        stroke="#086551"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M8.5 19H23.5M12 15.2V19M16 15.2V19M20 15.2V19"
-        stroke="#086551"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-      />
-      <path
-        d="M10.5 19V23.5M16 19V23.5M21.5 19V23.5M7.5 23.5H24.5"
-        stroke="#086551"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
-
-export function TempleSketch({ className, ...props }: IconProps) {
-  return (
-    <svg
-      width="72"
-      height="54"
-      viewBox="0 0 72 54"
-      fill="none"
-      aria-hidden="true"
-      className={className}
-      {...props}
-    >
-      <path d="M36 6V10" stroke="#086551" strokeWidth="1.5" strokeLinecap="round" />
-      <path
-        d="M36 10L25 18H47L36 10Z"
-        stroke="#086551"
-        strokeWidth="1.5"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M21 25.5H51M25.5 18L21 25.5M46.5 18L51 25.5"
-        stroke="#086551"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M17 33H55M22 25.5L17 33M50 25.5L55 33"
-        stroke="#086551"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M23 33V43M31.5 33V43M40.5 33V43M49 33V43"
-        stroke="#086551"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-      />
-      <path
-        d="M13 43H59M10 47.5H62"
-        stroke="#566B65"
-        strokeWidth="1.4"
-        strokeLinecap="round"
+        fill="#26221E"
+        fillOpacity="0.16"
       />
     </svg>
   );
@@ -197,6 +133,33 @@ export function ArrowDownIcon({ className, ...props }: IconProps) {
         d="M7 2.8V10.8M7 10.8L3.8 7.6M7 10.8L10.2 7.6"
         stroke="currentColor"
         strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+export function CloseIcon({ className, ...props }: IconProps) {
+  return (
+    <svg width="15" height="15" viewBox="0 0 15 15" fill="none" aria-hidden="true" className={className} {...props}>
+      <path
+        d="M4 4L11 11M11 4L4 11"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+export function ArrowRightIcon({ className, ...props }: IconProps) {
+  return (
+    <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true" className={className} {...props}>
+      <path
+        d="M3.2 7H10.8M10.8 7L7.5 3.8M10.8 7L7.5 10.2"
+        stroke="currentColor"
+        strokeWidth="1.4"
         strokeLinecap="round"
         strokeLinejoin="round"
       />

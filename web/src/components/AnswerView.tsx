@@ -6,6 +6,7 @@ import { AlertIcon, BookIcon, RefreshIcon } from './Icons';
 interface AnswerViewProps {
   turn: TurnRecord;
   isSelectedSourceTurn: boolean;
+  isSourcePanelOpen: boolean;
   selectedCitationRef: number | null;
   canRetry: boolean;
   onSelectCitation: (turnId: string, ref: number) => void;
@@ -17,6 +18,7 @@ interface AnswerViewProps {
 export function AnswerView({
   turn,
   isSelectedSourceTurn,
+  isSourcePanelOpen,
   selectedCitationRef,
   canRetry,
   onSelectCitation,
@@ -113,7 +115,7 @@ export function AnswerView({
         }
         if (seg.type === 'valid_ref') {
           const isActive =
-            isSelectedSourceTurn && selectedCitationRef === seg.ref;
+            isSourcePanelOpen && isSelectedSourceTurn && selectedCitationRef === seg.ref;
           return (
             <button
               key={segIdx}
@@ -255,7 +257,7 @@ export function AnswerView({
         </div>
       )}
 
-      {turn.sources.length > 0 && !isSelectedSourceTurn && (
+      {turn.sources.length > 0 && (!isSourcePanelOpen || !isSelectedSourceTurn) && (
         <div className="turn-footer-actions">
           <button
             type="button"

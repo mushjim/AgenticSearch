@@ -52,7 +52,7 @@ function buildSummaryText(turn: TurnRecord): string {
         return '需先补充信息 · 未发起检索';
       }
       if (turn.kind === 'outside') {
-        return '超出城市范围 · 未发起检索';
+        return '超出覆盖范围 · 未发起检索';
       }
       return '直接回复 · 未发起检索';
     }
@@ -149,9 +149,9 @@ export function SearchTrace({ turn, onToggle }: SearchTraceProps) {
             {turn.status === 'pending' || turn.status === 'planning'
               ? '正在拆解检索关键词与核验条件...'
               : turn.planAction === 'clarify'
-                ? '问题缺少关键地点信息，本次未发起资料检索。'
+                ? '问题缺少关键条件，本次未发起资料检索。'
                 : turn.planAction === 'outside'
-                  ? '问题涉及北京以外城市，本次未发起资料检索。'
+                  ? '问题超出当前知识库覆盖范围，本次未发起资料检索。'
                   : '本次未产生检索调用记录。'}
           </p>
         )}

@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from '../App';
+import { pickRandomRecommendations, RECOMMENDATION_POOLS } from '../lib/recommendations';
 import type { AgentSseEvent, HealthInfo } from '../types/search';
 
 const READY_HEALTH: HealthInfo = {
@@ -74,9 +75,13 @@ describe('Agentic Search Desktop UI', () => {
     await act(async () => resolveHealth(Response.json({
       ...READY_HEALTH, provider: 'live',
     })));
-    expect(await screen.findByText('在线模型模式')).toBeVisible();
+    expect(await screen.findByText('在线')).toBeVisible();
+    expect(screen.getByLabelText(/在线模型模式/)).toBeInTheDocument();
     expect(screen.getByRole('textbox')).toHaveValue('夜奶');
     fireEvent.click(screen.getByRole('button', { name: '发送问题' }));
+    // Source panel starts collapsed for a clean reading view; open it via header toggle.
+    expect(screen.queryByLabelText('参考资料栏')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^参考资料/ }));
     expect(screen.getByText('并行查找精选库与社区库中的生活攻略…')).toBeVisible();
     await act(async () => ctrl.push({
       event: 'start', request_id: 'init', city: '多垂类', query: '夜奶',
@@ -145,17 +150,22 @@ describe('Agentic Search Desktop UI', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
     render(<App />);
-    expect(await screen.findByText(/4 垂类（美食·旅游·美妆·育儿）/)).toBeVisible();
-    await user.click(screen.getByRole('button', { name: '黄皮选口红' }));
+    expect(await screen.findByLabelText(/4 垂类（美食·旅游·美妆·育儿）/)).toBeVisible();
+    const beautyBtn = screen.getByRole('button', { name: /^美妆/ });
+    const beautyQuery = beautyBtn.querySelector('.rec-card-query')?.textContent ?? '';
+    await user.click(beautyBtn);
     const box = screen.getByRole('textbox', { name: '输入生活攻略问题' });
-    expect(box).toHaveValue('黄皮怎么选粉色口红？');
+    expect(box).toHaveValue(beautyQuery);
+    expect(RECOMMENDATION_POOLS.beauty.some((q) => q.query === beautyQuery)).toBe(true);
     expect(fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/api/search'))).toHaveLength(0);
     fireEvent.change(box, { target: { value: '北京野生动物园门票怎么预约' } });
     await user.click(screen.getByRole('button', { name: '发送问题' }));
     await user.click(await screen.findByRole('button', { name: /未命中资料/ }));
-    for (const text of ['混合检索', 'L1 旅游 → L3 景点', '回退至 L2', '未匹配专名「北京野生动物园」', '本轮未找到相关资料']) {
+    for (const text of ['混合检索', 'L1 旅游 → L3 景点', '回退至 L2', '未匹配专名「北京野生动物园」']) {
       expect(screen.getByText(text)).toBeVisible();
     }
+    await user.click(screen.getByRole('button', { name: /^参考资料/ }));
+    expect(screen.getByText('本轮未找到相关资料')).toBeVisible();
   });
 
   it('fills recommended question without fetching, protects existing draft, and sends edited text', async () => {
@@ -176,19 +186,21 @@ describe('Agentic Search Desktop UI', () => {
     const user = userEvent.setup();
     render(<App />);
 
-    await waitFor(() => expect(screen.getByText(/快照 2026-09-03/)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByLabelText(/快照 2026-09-03/)).toBeInTheDocument());
 
-    await user.click(screen.getByRole('button', { name: '免烤箱芝士蛋糕' }));
+    const foodBtn = screen.getByRole('button', { name: /^美食/ });
+    const foodQuery = foodBtn.querySelector('.rec-card-query')?.textContent ?? '';
+    await user.click(foodBtn);
     const textarea = screen.getByRole('textbox', { name: '输入生活攻略问题' }) as HTMLTextAreaElement;
-    expect(textarea.value).toBe('不用烤箱怎么做芝士蛋糕？');
+    expect(textarea.value).toBe(foodQuery);
     // Only /api/health was called — clicking recommendation must not call /api/search.
     expect(fetchMock.mock.calls.filter((c) => String(c[0]).startsWith('/api/search'))).toHaveLength(0);
 
     // Clicking another recommendation while draft is non-empty asks to replace or keep.
-    await user.click(screen.getByRole('button', { name: '八达岭交通' }));
+    await user.click(screen.getByRole('button', { name: /^旅游/ }));
     expect(screen.getByText(/输入框已有草稿/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '保留原文' }));
-    expect(textarea.value).toBe('不用烤箱怎么做芝士蛋糕？');
+    expect(textarea.value).toBe(foodQuery);
 
     // Edit text and submit
     await user.type(textarea, ' 减糖版');
@@ -196,7 +208,7 @@ describe('Agentic Search Desktop UI', () => {
 
     await waitFor(() => {
       const log = screen.getByRole('log', { name: '问答记录' });
-      expect(within(log).getByText('不用烤箱怎么做芝士蛋糕？ 减糖版')).toBeInTheDocument();
+      expect(within(log).getByRole('heading', { level: 2, name: `${foodQuery} 减糖版` })).toBeInTheDocument();
     });
   });
 
@@ -210,7 +222,7 @@ describe('Agentic Search Desktop UI', () => {
     vi.stubGlobal('fetch', fetchMock);
 
     render(<App />);
-    await waitFor(() => expect(screen.getByText(/快照 2026-09-03/)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByLabelText(/快照 2026-09-03/)).toBeInTheDocument());
     const textarea = screen.getByRole('textbox', { name: '输入生活攻略问题' });
 
     // Blank input pressing Enter does not send
@@ -311,6 +323,10 @@ describe('Agentic Search Desktop UI', () => {
     await user.type(homeInput, '地坛路线');
     await user.click(screen.getByRole('button', { name: '发送问题' }));
 
+    await waitFor(() => expect(screen.getByText(/走和平里北街D口/)).toBeInTheDocument());
+    // Source panel stays collapsed by default until user opens it or clicks a citation.
+    expect(screen.queryByLabelText('参考资料栏')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /查看本轮 2 篇资料/ }));
     await waitFor(() => expect(screen.getByText('地坛路线原帖')).toBeInTheDocument());
     // XSS check: raw HTML tags rendered as plain text, not executed DOM nodes.
     expect(container.querySelector('script')).toBeNull();
@@ -326,14 +342,21 @@ describe('Agentic Search Desktop UI', () => {
     expect(elapsed).toBeVisible();
     await user.click(trace);
 
-    // Send second turn -> empty state in right panel
+    // Closing the drawer hides it; clicking a citation reopens it directly.
+    await user.click(screen.getByRole('button', { name: '收起参考资料' }));
+    expect(screen.queryByLabelText('参考资料栏')).not.toBeInTheDocument();
+
+    // Send second turn -> open panel -> empty state in right panel
     const followUpInput = screen.getByRole('textbox', { name: '输入追问内容' });
     await user.type(followUpInput, '附近有轮椅租借点吗？');
     await user.click(screen.getByRole('button', { name: '发送问题' }));
 
-    await waitFor(() => expect(screen.getByText('本轮未找到相关资料')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('本地资料未找到匹配证据。')).toBeInTheDocument());
+    await user.click(screen.getByRole('button', { name: /^参考资料/ }));
+    expect(screen.getByText('本轮未找到相关资料')).toBeInTheDocument();
 
-    // Click Turn 1's [1] -> right panel switches back to Turn 1's source and shows return banner
+    // Collapse panel and click Turn 1's [1] -> automatically opens panel to Turn 1's source
+    await user.click(screen.getByRole('button', { name: '收起参考资料' }));
     await user.click(screen.getByRole('button', { name: /查看第 1 轮回答的第 1 条参考资料/ }));
     expect(screen.getByText('地坛路线原帖')).toBeInTheDocument();
     expect(screen.getByText(/正在回看第 1 轮资料/)).toBeInTheDocument();
@@ -420,6 +443,7 @@ describe('Agentic Search Desktop UI', () => {
       const log = screen.getByRole('log', { name: '问答记录' });
       expect(within(log).getByText(/连接在完成前意外中断/)).toBeInTheDocument();
     });
+    await user.click(screen.getByRole('button', { name: /^参考资料/ }));
     expect(within(screen.getByLabelText('参考资料栏')).getByText('中断前未返回资料')).toBeInTheDocument();
     expect(resultInput.value).toBe('我的新草稿');
 
@@ -447,6 +471,7 @@ describe('Agentic Search Desktop UI', () => {
     await user.click(screen.getByRole('button', { name: '发送问题' }));
 
     await waitFor(() => expect(screen.getByText(/发送失败：本地精选库未就绪/)).toBeInTheDocument());
+    await user.click(screen.getByRole('button', { name: /^参考资料/ }));
     const panel = screen.getByLabelText('参考资料栏');
     expect(within(panel).getByText('请求未能发出')).toBeInTheDocument();
     expect(within(panel).queryByText('本轮未找到相关资料')).not.toBeInTheDocument();
@@ -587,5 +612,62 @@ describe('Agentic Search Desktop UI', () => {
     expect(aligned?.timing.backendFirstAnswerMs).toBe(1750);
     expect(aligned?.timing.earlyFirstParagraph).toBe(true);
     expect(typeof aligned?.timing.completeLatencyMs).toBe('number');
+  });
+
+  it('deduplicates repeated source titles and toggles long excerpt expansion', async () => {
+    const longBody = '用消化饼干压底，奶油奶酪加酸奶和吉利丁搅匀冷藏四小时即可定型，不需要烤箱也能做出顺滑细腻的芝士蛋糕口感，适合新手在家尝试制作，记得提前软化奶油奶酪并过筛减少颗粒感，脱模前用热毛巾敷一下模具边缘会更平整，最后撒一层可可粉或焦糖碎口感层次更好。';
+    const title = '免烤箱0难度芝士蛋糕';
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).startsWith('/api/health')) {
+        return Response.json(READY_HEALTH);
+      }
+      return makeSseResponse([
+        { event: 'start', request_id: 'dedup-1', mode: 'dual', city: '多垂类', snapshot: '2026-09-03', query: '芝士蛋糕', provider: 'offline', model: 'local-rules' },
+        {
+          event: 'sources',
+          request_id: 'dedup-1',
+          items: [
+            {
+              ref: 1,
+              post_id: 'p1',
+              title,
+              excerpt: `${title}\n${longBody}`,
+              published_at: '2026-05-01',
+              via: [{ round: 1, call_id: 'r1-1', tool: 'community_search', rank: 1 }],
+            },
+          ],
+        },
+        { event: 'answer_delta', request_id: 'dedup-1', text: '可以冷藏定型。[1]' },
+        { event: 'done', request_id: 'dedup-1', answer: '可以冷藏定型。[1]', kind: 'answer', rounds: 1, failed_calls: [], conflict: false, usage: [], citations: { valid: [1], invalid: [], missing: false, warning: false } },
+      ]);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const user = userEvent.setup();
+    render(<App />);
+    await user.type(await screen.findByRole('textbox', { name: '输入生活攻略问题' }), '芝士蛋糕');
+    await user.click(screen.getByRole('button', { name: '发送问题' }));
+
+    await user.click(await screen.findByRole('button', { name: '查看第 1 轮回答的第 1 条参考资料' }));
+    const panel = screen.getByLabelText('参考资料栏');
+    expect(within(panel).getAllByText(title)).toHaveLength(1);
+    const toggleBtn = within(panel).getByRole('button', { name: '展开全文' });
+    expect(toggleBtn).toHaveAttribute('aria-expanded', 'false');
+    await user.click(toggleBtn);
+    expect(within(panel).getByRole('button', { name: '收起' })).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('draws 4 distinct short questions (one per vertical) and avoids immediate repeats across refreshes', () => {
+    const first = pickRandomRecommendations({}, () => 0);
+    expect(first.map((item) => item.verticalKey)).toEqual(['food', 'travel', 'beauty', 'parenting']);
+    for (const item of first) {
+      expect(item.query.length).toBeLessThanOrEqual(32);
+    }
+    const prevMap = Object.fromEntries(first.map((item) => [item.verticalKey, item.query]));
+    const second = pickRandomRecommendations(prevMap, () => 0);
+    expect(second.map((item) => item.verticalKey)).toEqual(['food', 'travel', 'beauty', 'parenting']);
+    for (let i = 0; i < first.length; i += 1) {
+      expect(second[i].query).not.toBe(first[i].query);
+    }
   });
 });

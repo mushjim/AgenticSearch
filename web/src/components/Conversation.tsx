@@ -11,6 +11,7 @@ interface ConversationProps {
   activeTurnId: string | null;
   selectedSourceTurnId: string | null;
   selectedCitationRef: number | null;
+  isSourcePanelOpen: boolean;
   onToggleTrace: (turnId: string) => void;
   onSelectCitation: (turnId: string, ref: number) => void;
   onSelectSourceTurn: (turnId: string) => void;
@@ -23,6 +24,7 @@ export function Conversation({
   activeTurnId,
   selectedSourceTurnId,
   selectedCitationRef,
+  isSourcePanelOpen,
   onToggleTrace,
   onSelectCitation,
   onSelectSourceTurn,
@@ -100,15 +102,16 @@ export function Conversation({
         <div className="conversation-inner">
           {turns.map((turn) => (
             <article key={turn.turnId} className="turn-block" aria-label={`第 ${turn.turnIndex} 轮问答`}>
-              <div className="user-message-row">
-                <div className="user-message-bubble">{turn.query}</div>
-              </div>
+              <header className="turn-query-header">
+                <h2 className="turn-query-heading">{turn.query}</h2>
+              </header>
 
               <div className="assistant-block">
                 <SearchTrace turn={turn} onToggle={onToggleTrace} />
                 <AnswerView
                   turn={turn}
                   isSelectedSourceTurn={selectedSourceTurnId === turn.turnId}
+                  isSourcePanelOpen={isSourcePanelOpen}
                   selectedCitationRef={selectedCitationRef}
                   canRetry={activeTurnId === null}
                   onSelectCitation={onSelectCitation}

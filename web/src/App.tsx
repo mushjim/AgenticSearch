@@ -25,6 +25,8 @@ export function App() {
     resetSession,
   } = useSearchStream();
 
+  const [sourcePanelOpen, setSourcePanelOpen] = useState(false);
+
   const hasConversation = state.turns.length > 0;
   useEffect(() => {
     document.title = '生活漫游 · 本地攻略问答';
@@ -39,6 +41,36 @@ export function App() {
     const found = state.turns.find((t) => t.turnId === state.selectedSourceTurnId);
     return found ?? latestTurn;
   }, [hasConversation, state.turns, state.selectedSourceTurnId, latestTurn]);
+
+  useEffect(() => {
+    if (!sourcePanelOpen) {
+      return;
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setSourcePanelOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [sourcePanelOpen]);
+
+  const handleSelectCitation = (turnId: string, ref: number) => {
+    selectCitation(turnId, ref);
+    setSourcePanelOpen(true);
+  };
+
+  const handleSelectSourceTurn = (turnId: string) => {
+    selectSourceTurn(turnId);
+    setSourcePanelOpen(true);
+  };
+
+  const handleNewChat = () => {
+    setSourcePanelOpen(false);
+    resetSession();
+  };
+
+  const sourceCount = selectedSourceTurn?.sources.length ?? 0;
 
   // Announce only major status milestones to screen readers (not per-chunk deltas).
   const [liveAnnouncement, setLiveAnnouncement] = useState('');
@@ -86,7 +118,10 @@ export function App() {
         hasConversation={hasConversation}
         isStreaming={isStreaming}
         hasUnsentDraft={state.draft.trim().length > 0}
-        onNewChat={resetSession}
+        sourceCount={sourceCount}
+        sourcePanelOpen={sourcePanelOpen}
+        onToggleSourcePanel={() => setSourcePanelOpen((prev) => !prev)}
+        onNewChat={handleNewChat}
         onRecheckHealth={() => void checkHealth(true)}
       />
 
@@ -102,16 +137,17 @@ export function App() {
         />
       ) : (
         <div className="result-shell">
-          <div className="result-layout">
+          <div className={`result-layout ${sourcePanelOpen ? 'result-layout--with-panel' : ''}`}>
             <main className="conversation-column" aria-label="问答区">
               <Conversation
                 turns={state.turns}
                 activeTurnId={state.activeTurnId}
                 selectedSourceTurnId={selectedSourceTurn?.turnId ?? null}
                 selectedCitationRef={state.selectedCitationRef}
+                isSourcePanelOpen={sourcePanelOpen}
                 onToggleTrace={toggleTrace}
-                onSelectCitation={selectCitation}
-                onSelectSourceTurn={selectSourceTurn}
+                onSelectCitation={handleSelectCitation}
+                onSelectSourceTurn={handleSelectSourceTurn}
                 onRetry={(id) => void retryTurn(id)}
                 onAnswerPaint={recordAnswerPaint}
               />
@@ -127,22 +163,32 @@ export function App() {
                     isStreaming={isStreaming}
                     hintText={
                       state.pendingClarification
-                        ? '正在等待补充地点或条件，直接输入即可接续原问题'
+                        ? '正在等待补充条件，直接输入即可接续原问题'
                         : isStreaming
-                          ? '生成期间可编辑下一条草稿，点击右侧可随时停止'
-                          : 'Enter 发送 · Shift + Enter 换行'
+                          ? '生成中可先编辑下一条追问'
+                          : undefined
                     }
                   />
                 </div>
               </div>
             </main>
 
-            <SourcePanel
-              turn={selectedSourceTurn}
-              selectedCitationRef={state.selectedCitationRef}
-              isInspectingHistory={state.isInspectingHistory}
-              onReturnToLatest={returnToLatestSources}
-            />
+            {sourcePanelOpen && (
+              <>
+                <div
+                  className="source-backdrop"
+                  aria-hidden="true"
+                  onClick={() => setSourcePanelOpen(false)}
+                />
+                <SourcePanel
+                  turn={selectedSourceTurn}
+                  selectedCitationRef={state.selectedCitationRef}
+                  isInspectingHistory={state.isInspectingHistory}
+                  onReturnToLatest={returnToLatestSources}
+                  onClose={() => setSourcePanelOpen(false)}
+                />
+              </>
+            )}
           </div>
         </div>
       )}
